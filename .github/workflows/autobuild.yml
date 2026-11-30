@@ -336,6 +336,14 @@ jobs:
             distro: ubuntu
             suite: xenial
             cache: true
+          - arch_mkxpz: arm64
+            arch_debian: arm64
+            cpu-family: aarch64
+            cpu: aarch64
+            endian: little
+            distro: ubuntu
+            suite: xenial
+            cache: true
     steps:
       - uses: benjlevesque/short-sha@v4.0
         id: short-sha
