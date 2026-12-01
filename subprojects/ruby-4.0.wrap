@@ -1,0 +1,28 @@
+[wrap-file]
+source_url = https://github.com/ruby/ruby/archive/refs/tags/v4.0.10.tar.gz
+source_filename = ruby-4.0.10.tar.gz
+source_hash = a11470ef967d8c026ff7e50dc834cacd8da86d142081bc341f2b7250ff665c22
+directory = ruby-4.0.10
+patch_directory = ruby-4.0
+diff_files =
+    ruby-4.0-alignof.patch,
+    ruby-4.0-bsd.patch,
+    ruby-4.0-darwin-in6.patch,
+    ruby-4.0-disable-lto-for-link-tests.patch,
+    ruby-4.0-dllexport.patch,
+    ruby-4.0-exp.patch,
+    ruby-4.0-fake.patch,
+    ruby-4.0-init.patch,
+    ruby-4.0-libruby-static.patch,
+    ruby-4.0-libs.patch,
+    ruby-4.0-pkg-config.patch,
+    ruby-4.0-program.patch,
+    ruby-4.0-rbinstall.patch,
+    ruby-4.0-reconfig.patch,
+    ruby-4.0-round.patch,
+    ruby-4.0-verbose.patch,
+    ruby-4.0-win32-winnt.patch,
+    ruby-4.0-windows-builtin-setjmp.patch,
+    ruby-4.0-mkxp-z-patches.patch,
+    ruby-4.0-mkxp-z-patches-windows-libs.patch,
+    end-of-diff-files.patch

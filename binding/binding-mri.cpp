@@ -1327,6 +1327,13 @@ static void mriBindingExecute() {
     std::vector<const char*> rubyArgsC{"mkxp-z"};
     rubyArgsC.push_back("-e ");
     void *node;
+#if RAPI_FULL >= 330
+    if (conf.jit.enabled)
+        Debug() << "JITEnable is ignored: MJIT was removed in Ruby 3.3. Use YJITEnable instead.";
+    if (conf.yjit.enabled)
+        rubyArgsC.push_back("--yjit");
+    node = ruby_options(rubyArgsC.size(), const_cast<char**>(rubyArgsC.data()));
+#else
     if (conf.jit.enabled) {
 #if RAPI_FULL >= 310
         // Ruby v3.1.0 renamed the --jit options to --mjit.
@@ -1355,6 +1362,7 @@ static void mriBindingExecute() {
     } else {
         node = ruby_options(rubyArgsC.size(), const_cast<char**>(rubyArgsC.data()));
     }
+#endif
     
     int state;
     bool valid = ruby_executable_node(node, &state);
