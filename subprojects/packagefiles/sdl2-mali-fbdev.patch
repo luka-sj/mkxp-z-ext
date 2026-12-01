@@ -188,10 +188,10 @@ index 0000000..e3c3bd6
 +#endif /* SDL_maliopengles_h_ */
 diff --git a/src/video/mali-fbdev/SDL_malivideo.c b/src/video/mali-fbdev/SDL_malivideo.c
 new file mode 100644
-index 0000000..8bb9d54
+index 0000000..d104123
 --- /dev/null
 +++ b/src/video/mali-fbdev/SDL_malivideo.c
-@@ -0,0 +1,217 @@
+@@ -0,0 +1,228 @@
 +/*
 +  Simple DirectMedia Layer
 +  Copyright (C) 1997-2023 Sam Lantinga <slouken@libsdl.org>
@@ -261,6 +261,7 @@ index 0000000..8bb9d54
 +    device->SetDisplayMode = MALI_SetDisplayMode;
 +    device->CreateSDLWindow = MALI_CreateWindow;
 +    device->DestroyWindow = MALI_DestroyWindow;
++    device->SetWindowSize = MALI_SetWindowSize;
 +    device->GetWindowWMInfo = MALI_GetWindowWMInfo;
 +    device->GL_LoadLibrary = MALI_GLES_LoadLibrary;
 +    device->GL_GetProcAddress = MALI_GLES_GetProcAddress;
@@ -379,6 +380,16 @@ index 0000000..8bb9d54
 +    return 0;
 +}
 +
++/* The framebuffer cannot change size, so report the panel size back and let the app refit. */
++void MALI_SetWindowSize(_THIS, SDL_Window *window)
++{
++    SDL_DisplayData *displaydata = SDL_GetDisplayDriverData(0);
++
++    window->w = displaydata->native_display.width;
++    window->h = displaydata->native_display.height;
++    SDL_OnWindowResized(window);
++}
++
 +void MALI_DestroyWindow(_THIS, SDL_Window *window)
 +{
 +    SDL_WindowData *data = window->driverdata;
@@ -411,10 +422,10 @@ index 0000000..8bb9d54
 +#endif /* SDL_VIDEO_DRIVER_MALI */
 diff --git a/src/video/mali-fbdev/SDL_malivideo.h b/src/video/mali-fbdev/SDL_malivideo.h
 new file mode 100644
-index 0000000..dcf3de1
+index 0000000..29e4a38
 --- /dev/null
 +++ b/src/video/mali-fbdev/SDL_malivideo.h
-@@ -0,0 +1,54 @@
+@@ -0,0 +1,55 @@
 +/*
 +  Simple DirectMedia Layer
 +  Copyright (C) 1997-2023 Sam Lantinga <slouken@libsdl.org>
@@ -465,6 +476,7 @@ index 0000000..dcf3de1
 +int MALI_SetDisplayMode(_THIS, SDL_VideoDisplay *display, SDL_DisplayMode *mode);
 +int MALI_CreateWindow(_THIS, SDL_Window *window);
 +void MALI_DestroyWindow(_THIS, SDL_Window *window);
++void MALI_SetWindowSize(_THIS, SDL_Window *window);
 +SDL_bool MALI_GetWindowWMInfo(_THIS, SDL_Window *window, struct SDL_SysWMinfo *info);
 +void MALI_PumpEvents(_THIS);
 +
