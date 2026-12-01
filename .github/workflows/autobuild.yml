@@ -365,6 +365,18 @@ jobs:
             sudo apt install -y clang lld llvm
           fi
           echo "linker=$linker" >> "$GITHUB_ENV"
+          if [ '${{ matrix.cpu-family }}' = 'x86_64' ] || [ '${{ matrix.cpu-family }}' = 'aarch64' ]
+          then
+            # Rust builds YJIT for the target CPU
+            if ! command -v rustup > /dev/null
+            then
+              curl --proto '=https' --tlsv1.2 --retry 5 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+              export PATH="$HOME/.cargo/bin:$PATH"
+              echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+            fi
+            rustup target add ${{ matrix.cpu }}-unknown-linux-gnu
+            rustc --version
+          fi
 
       - name: Checkout repository
         uses: actions/checkout@v7

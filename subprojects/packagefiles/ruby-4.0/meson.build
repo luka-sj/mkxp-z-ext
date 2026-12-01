@@ -29,6 +29,16 @@ endif
 
 baseruby = run_command(subproject('common').get_variable('quotetool'), (meson.version().version_compare('>=1.10.0') ? find_program('ruby').cmd_array() : find_program('ruby')), check: true).stdout().strip()
 
+# YJIT builds on Linux x86_64 and aarch64 when rustc and LLD are found.
+yjit_rust_target = {
+    'x86_64': 'x86_64-unknown-linux-gnu',
+    'aarch64': 'aarch64-unknown-linux-gnu',
+}.get(host_machine.cpu_family(), '')
+yjit_rustc = find_program('rustc', required: false, native: true)
+yjit_lld = find_program('ld.lld', required: false, native: true)
+yjit_objcopy = find_program('llvm-objcopy', 'objcopy', required: false, native: true)
+yjit = host_machine.system() == 'linux' and yjit_rust_target != '' and yjit_rustc.found() and yjit_lld.found()
+
 ruby_deps = [
     dependency('libffi', required: true),
     dependency('yaml-0.1', required: true),
@@ -61,17 +71,18 @@ ruby = declare_dependency(
                 '--with-static-linked-ext',
                 '--disable-rubygems',
                 '--without-gmp',
-                '--disable-yjit',
+                yjit ? '--enable-yjit' : '--disable-yjit',
                 '--disable-zjit',
+                yjit ? 'RUSTC=' + run_command(subproject('common').get_variable('quotetool'), yjit_rustc.full_path(), '--target=' + yjit_rust_target, check: true).stdout().strip() : 'RUSTC=no',
                 '--enable-mkmf-verbose',
                 'CC=' + run_command(subproject('common').get_variable('quotetool'), meson.get_compiler('c').cmd_array(), check: true).stdout().strip(),
                 'CXX=' + run_command(subproject('common').get_variable('quotetool'), meson.get_compiler('cpp').cmd_array(), check: true).stdout().strip(),
                 'AR=' + run_command(subproject('common').get_variable('quotetool'), subproject('common').get_variable('ar'), check: true).stdout().strip(),
                 'RANLIB=' + run_command(subproject('common').get_variable('quotetool'), subproject('common').get_variable('ranlib'), check: true).stdout().strip(),
                 'AS=false',
-                'LD=false',
+                yjit ? 'LD=' + run_command(subproject('common').get_variable('quotetool'), yjit_lld.full_path(), check: true).stdout().strip() : 'LD=false',
                 'NM=false',
-                'OBJCOPY=false',
+                yjit and yjit_objcopy.found() ? 'OBJCOPY=' + run_command(subproject('common').get_variable('quotetool'), yjit_objcopy.full_path(), check: true).stdout().strip() : 'OBJCOPY=false',
                 'OBJDUMP=false',
                 'STRIP=false',
                 'CFLAGS=' + run_command(subproject('common').get_variable('quotetool'), cflags, check: true).stdout().strip() + ' ' + get_option('cflags'),
