@@ -468,6 +468,7 @@ if not sdl2.found() or not sdl2main.found()
         'use_video_openglesv2': 'enabled',
         'use_video_vulkan': 'disabled',
         'use_video_offscreen': 'disabled',
+        'use_video_mali': host_system == 'linux' and host_machine.cpu_family() == 'aarch64' ? 'enabled' : 'disabled',
         'prefer_dlopen': is_unix,
         'system_iconv': 'enabled',
         'angle': have_angle ? 'enabled' : 'disabled',
