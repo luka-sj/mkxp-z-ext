@@ -1155,8 +1155,8 @@ if not ruby.found()
             libyaml_options.set_override_option(opt, val)
         endforeach
         libyaml = cmake.subproject('libyaml', options: libyaml_options).dependency('yaml')
-        libyaml_includes = ['-I' + meson.project_source_root() / 'subprojects' / 'libyaml' / 'include', '-I' + meson.project_build_root() / 'subprojects' / 'libyaml' / '__CMake_build' / 'include']
-        libyaml_libs = ['-L' + meson.project_build_root() / 'subprojects' / 'libyaml']
+        libyaml_includes = ['-I' + meson.project_source_root() / 'subprojects' / 'libyaml-0.2.5' / 'include', '-I' + meson.project_build_root() / 'subprojects' / 'libyaml-0.2.5' / '__CMake_build' / 'include']
+        libyaml_libs = ['-L' + meson.project_build_root() / 'subprojects' / 'libyaml-0.2.5']
         meson.override_dependency('yaml-0.1', libyaml, static: true)
     else
         libyaml_includes = ['-I' + libyaml.get_variable(pkgconfig: 'includedir')]
