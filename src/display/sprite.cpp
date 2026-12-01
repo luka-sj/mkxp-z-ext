@@ -1786,10 +1786,132 @@ void depthEnd(ShaderBase *shader, int mode)
 	gl.Disable(GL_DEPTH_TEST);
 }
 
+const size_t batchQuadLimit = 8192;
+
+const float identityMat[16] =
+{
+	1, 0, 0, 0,
+	0, 1, 0, 0,
+	0, 0, 1, 0,
+	0, 0, 0, 1
+};
+
+struct PendingBatch
+{
+	enum Kind { Empty, Flat, World };
+
+	Kind kind;
+	size_t quads;
+	BatchKey key;
+	Bitmap *bitmap;
+	BlendType blend;
+	int depthMode;
+	float worldMat[16];
+	QuadArray<Vertex> *flat;
+	QuadArray<WVertex> *world;
+
+	PendingBatch() : kind(Empty), quads(0), bitmap(0), blend(BlendNormal),
+	                 depthMode(0), flat(0), world(0) {}
+};
+
+PendingBatch pending;
+
+template<class V>
+void uploadAndDraw(QuadArray<V> &array, size_t quads)
+{
+	shState->ensureQuadIBO(quads);
+	VBO::bind(array.vbo);
+	VBO::uploadData(quads * 4 * sizeof(V), dataPtr(array.vertices), GL_DYNAMIC_DRAW);
+	VBO::unbind();
+	array.draw(0, quads);
+}
+
+void drawPending()
+{
+	if (pending.kind == PendingBatch::Flat)
+	{
+		bindRunState(pending.key, identityMat);
+		glState.blendMode.pushSet(pending.key.blend);
+		uploadAndDraw(*pending.flat, pending.quads);
+		glState.blendMode.pop();
+	}
+	else if (pending.kind == PendingBatch::World)
+	{
+		SimpleSpriteShader &shader = shState->shaders().simpleSprite;
+		shader.bind();
+		shader.applyViewportProj();
+		shader.setSpriteMat(pending.worldMat);
+		glState.blendMode.pushSet(pending.blend);
+		pending.bitmap->bindTex(shader, false);
+		if (pending.depthMode)
+			depthBegin(&shader, pending.depthMode);
+		uploadAndDraw(*pending.world, pending.quads);
+		if (pending.depthMode)
+			depthEnd(&shader, pending.depthMode);
+		glState.blendMode.pop();
+		run.valid = false;
+	}
+
+	pending.kind = PendingBatch::Empty;
+	pending.quads = 0;
+}
+
+void appendFlat(const BatchKey &key, const float *m, const Vertex *src)
+{
+	if (pending.kind != PendingBatch::Flat || !pending.key.matches(key) ||
+	    pending.quads >= batchQuadLimit)
+		drawPending();
+
+	if (!pending.flat)
+		pending.flat = new QuadArray<Vertex>;
+
+	pending.kind = PendingBatch::Flat;
+	pending.key = key;
+	pending.flat->resize(pending.quads + 1);
+
+	Vertex *dst = &pending.flat->vertices[pending.quads * 4];
+	for (int i = 0; i < 4; ++i)
+	{
+		const Vec2 &v = src[i].pos;
+		dst[i] = src[i];
+		dst[i].pos = Vec2(m[0] * v.x + m[4] * v.y + m[12], m[1] * v.x + m[5] * v.y + m[13]);
+	}
+
+	++pending.quads;
+}
+
+void appendWorld(Bitmap *bitmap, BlendType blend, int depthMode, const float *mat,
+                 const WorldQuadArray &src)
+{
+	const size_t count = src.count();
+	if (count == 0)
+		return;
+
+	if (pending.kind != PendingBatch::World || pending.bitmap != bitmap ||
+	    pending.blend != blend || pending.depthMode != depthMode ||
+	    memcmp(pending.worldMat, mat, sizeof(pending.worldMat)) != 0 ||
+	    pending.quads + count > batchQuadLimit)
+		drawPending();
+
+	if (!pending.world)
+		pending.world = new QuadArray<WVertex>;
+
+	pending.kind = PendingBatch::World;
+	pending.bitmap = bitmap;
+	pending.blend = blend;
+	pending.depthMode = depthMode;
+	memcpy(pending.worldMat, mat, sizeof(pending.worldMat));
+	pending.world->resize(pending.quads + count);
+	memcpy(&pending.world->vertices[pending.quads * 4], &src.vertices[0],
+	       count * 4 * sizeof(WVertex));
+	pending.quads += count;
+}
+
 } // anonymous namespace
 
 void SpriteBatch::flush()
 {
+	drawPending();
 	run.valid = false;
 }
 
@@ -1806,7 +1928,7 @@ bool Sprite::batchable() const
 		if (p->shaders[i] && !p->shaders[i]->isDisposed())
 			return false;
 
-	return !p->wave.active && !p->mesh.active && !p->wmesh.active &&
+	return !p->wave.active && !p->mesh.active &&
 	       p->bushDepth == 0 && !flashing &&
 	       !(p->pattern && !p->pattern->isDisposed());
 }
@@ -2006,6 +2128,13 @@ void Sprite::draw()
         key.bushIntercept = p->bushIntercept;
         key.bushOpacity   = p->bushOpacity.norm;
 
+        if (!worldMat)
+        {
+            appendFlat(key, spriteMat, p->quad.vert);
+            return;
+        }
+
+        drawPending();
         base = bindRunState(key, spriteMat);
 
         glState.blendMode.pushSet(p->blendType);
@@ -2015,6 +2144,13 @@ void Sprite::draw()
         if (depthMode)
             depthEnd(base, depthMode);
         glState.blendMode.pop();
+        return;
+    }
+
+    if (p->wmesh.active && worldMat && p->wmesh.qArray && !renderEffect &&
+        p->opacity == 255 && scalingMethod == NearestNeighbor)
+    {
+        appendWorld(p->bitmap, p->blendType, depthMode, worldMat, *p->wmesh.qArray);
         return;
     }
 
@@ -2148,7 +2284,9 @@ void Sprite::draw()
     }
 #endif
 
-    TEX::setSmooth(scalingMethod == Bilinear);
+    const bool smooth = scalingMethod == Bilinear;
+    if (smooth)
+        TEX::setSmooth(true);
 
     if (depthMode)
         depthBegin(base, depthMode);
@@ -2156,7 +2294,8 @@ void Sprite::draw()
     if (depthMode)
         depthEnd(base, depthMode);
 
-    TEX::setSmooth(false);
+    if (smooth)
+        TEX::setSmooth(false);
 
     glState.blendMode.pop();
 }
