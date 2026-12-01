@@ -4,6 +4,15 @@ A fork of [mkxp-z](https://github.com/mkxp-z/mkxp-z) that adds Ruby-driven shade
 
 ## ✨ What's new
 
+### 💎 Ruby 4.0
+
+Game scripts run on Ruby 4.0.10 instead of 3.1.3. `mri_version` defaults to `4.0`, and `3.1` still builds.
+
+- **mkxp-z behaviour kept.** Private and protected methods can still be called with an explicit receiver, a class reopened with a different superclass still loads, and a format string with extra arguments still works.
+- **Extensions.** bigdecimal, fiddle, nkf, racc, syslog and win32ole are no longer built in, because Ruby 4.0 ships them as bundled gems. pathname moved into core, and erb/escape is new.
+- **JIT.** `JITEnable` is ignored, since Ruby 3.3 removed MJIT. `YJITEnable` passes `--yjit`, but YJIT isn't built yet: Ruby's configure refuses it in cross builds, which every Linux CI build is.
+- **Porting a game.** Ruby 3.2 added a core `Data` class, so a game's own `module Data` raises `TypeError: Data is not a module`. Rename the module. Saves that hold one of its classes by name need the old name pointed at the new one while they load.
+
 ### 🛠️ Developer tools
 
 - **Interactive console.** In debug mode, type Ruby into the terminal that launched the game. Each line runs on the next frame inside whatever code called `Graphics.update`, so you can read and change the live scene. Errors print with their backtrace instead of closing the game.
@@ -92,7 +101,7 @@ Give a viewport a world camera, then draw the map, characters and models as one 
 
 ## 📦 Builds
 
-GitHub Actions builds Windows (MSYS2) and Linux x86_64.
+GitHub Actions builds Windows (MSYS2), Linux x86_64 and Linux arm64.
 
 ---
 
