@@ -310,6 +310,7 @@ struct Model3DPrivate
 	/* GPU resources */
 	GLuint vbo;
 	int vertexCount;
+	std::vector<float> verts;
 
 	/* Shader */
 	GLuint program, vertShader, fragShader;
@@ -777,6 +778,7 @@ Model3D::Model3D(const char *filename, const char *mtlFilename)
 	              allVerts.size() * sizeof(float),
 	              allVerts.data(), GL_STATIC_DRAW);
 	gl.BindBuffer(GL_ARRAY_BUFFER, 0);
+	p->verts = allVerts;
 
 	/* ---- Compile 3D shader ---- */
 	p->vertShader = compileShader(GL_VERTEX_SHADER,
@@ -1059,8 +1061,43 @@ static void setEffects(GLuint prog, const Vec4 &tone, const Vec4 &color, float f
 	if (uFade >= 0)  gl.Uniform1f(uFade, fade);
 }
 
+void Model3D::instanceVertices(const float *modelMats, const float *normalMats,
+                               int count, std::vector<float> &out)
+{
+	guardDisposed();
+
+	out.clear();
+	out.reserve(p->verts.size() * count);
+
+	for (size_t g = 0; g < p->materials.size(); ++g)
+	{
+		const MaterialGroup &mg = p->materials[g];
+		const float *src = p->verts.data() + (size_t)mg.startVertex * 8;
+
+		for (int i = 0; i < count; ++i)
+		{
+			const float *m = modelMats + i * 16;
+			const float *n = normalMats + i * 16;
+
+			for (int v = 0; v < mg.vertexCount; ++v)
+			{
+				const float *s = src + v * 8;
+				out.push_back(m[0] * s[0] + m[4] * s[1] + m[8] * s[2] + m[12]);
+				out.push_back(m[1] * s[0] + m[5] * s[1] + m[9] * s[2] + m[13]);
+				out.push_back(m[2] * s[0] + m[6] * s[1] + m[10] * s[2] + m[14]);
+				out.push_back(n[0] * s[3] + n[4] * s[4] + n[8] * s[5]);
+				out.push_back(n[1] * s[3] + n[5] * s[4] + n[9] * s[5]);
+				out.push_back(n[2] * s[3] + n[6] * s[4] + n[10] * s[5]);
+				out.push_back(s[6]);
+				out.push_back(s[7]);
+			}
+		}
+	}
+}
+
 void Model3D::drawWorld(const float mvp[16], const float normalMat[16],
-                        const Vec4 &tone, const Vec4 &color, float opacity)
+                        const Vec4 &tone, const Vec4 &color, float opacity,
+                        unsigned int copiesVbo, int copies)
 {
 	guardDisposed();
 
@@ -1079,7 +1116,7 @@ void Model3D::drawWorld(const float mvp[16], const float normalMat[16],
 	if (p->u_ambient >= 0)   gl.Uniform1f(p->u_ambient, p->ambient);
 	setEffects(prog, tone, color, 1.0f - opacity);
 
-	gl.BindBuffer(GL_ARRAY_BUFFER, p->vbo);
+	gl.BindBuffer(GL_ARRAY_BUFFER, copiesVbo ? copiesVbo : p->vbo);
 
 	const int stride = 8 * sizeof(float);
 	gl.EnableVertexAttribArray(0);
@@ -1114,7 +1151,7 @@ void Model3D::drawWorld(const float mvp[16], const float normalMat[16],
 					gl.Uniform4f(p->u_diffuseColor, mg.diffuseR, mg.diffuseG, mg.diffuseB, mg.diffuseA);
 			}
 
-			gl.DrawArrays(GL_TRIANGLES, mg.startVertex, mg.vertexCount);
+			gl.DrawArrays(GL_TRIANGLES, mg.startVertex * copies, mg.vertexCount * copies);
 		}
 	}
 

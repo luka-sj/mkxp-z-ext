@@ -128,8 +128,9 @@ public:
 	DECL_ATTR( DepthBias, float )
 
 	/* Draws a 3D model through the viewport camera in place of the bitmap;
-	 * both matrices are column-major. */
-	void setWorldModel(class Model3D *model, const float modelMat[16], const float normalMat[16]);
+	 * both matrices are column-major. `count` copies draw together, each
+	 * with its own pair of matrices. */
+	void setWorldModel(class Model3D *model, const float *modelMats, const float *normalMats, int count = 1);
 	void clearWorldModel();
 
 	void initDynAttribs();

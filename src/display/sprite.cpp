@@ -203,6 +203,8 @@ struct SpritePrivate
         Model3D *model;
         float mat[16];
         float normal[16];
+        GLuint vbo;
+        int copies;
     } wmodel;
 
     EtcTemps tmp;
@@ -276,6 +278,8 @@ struct SpritePrivate
         depthBias = 0.0f;
         wmodel.active = false;
         wmodel.model = 0;
+        wmodel.vbo = 0;
+        wmodel.copies = 1;
     }
 
     ~SpritePrivate()
@@ -285,6 +289,7 @@ struct SpritePrivate
 
         delete mesh.qArray;
         delete wmesh.qArray;
+        releaseModelCopies();
 
         bitmapDisposal();
     }
@@ -739,6 +744,14 @@ struct SpritePrivate
         wmesh.qArray->commit();
     }
 
+    void releaseModelCopies()
+    {
+        if (wmodel.vbo)
+            gl.DeleteBuffers(1, &wmodel.vbo);
+        wmodel.vbo = 0;
+        wmodel.copies = 1;
+    }
+
     static void mulMat(float out[16], const float a[16], const float b[16])
     {
         for (int c = 0; c < 4; ++c)
@@ -767,12 +780,19 @@ struct SpritePrivate
             -1, -1, -1, 1
         };
 
+        static const float identity[16] = { 1, 0, 0, 0,  0, 1, 0, 0,  0, 0, 1, 0,  0, 0, 0, 1 };
+        const bool copied = wmodel.vbo != 0;
+
         float world[16], mvp[16];
-        mulMat(world, cam, wmodel.mat);
+        if (copied)
+            memcpy(world, cam, sizeof(world));
+        else
+            mulMat(world, cam, wmodel.mat);
         mulMat(mvp, proj, world);
 
         glState.blendMode.pushSet(blendType);
-        wmodel.model->drawWorld(mvp, wmodel.normal, tone->norm, blend, opacity.norm);
+        wmodel.model->drawWorld(mvp, copied ? identity : wmodel.normal, tone->norm, blend, opacity.norm,
+                                wmodel.vbo, copied ? wmodel.copies : 1);
         glState.blendMode.pop();
     }
 
@@ -1605,14 +1625,30 @@ size_t Sprite::worldMeshSize() const
 DEF_ATTR_SIMPLE(Sprite, DepthMode, int, p->depthMode)
 DEF_ATTR_SIMPLE(Sprite, DepthBias, float, p->depthBias)
 
-void Sprite::setWorldModel(Model3D *model, const float modelMat[16], const float normalMat[16])
+void Sprite::setWorldModel(Model3D *model, const float *modelMats, const float *normalMats, int count)
 {
     guardDisposed();
 
     p->wmodel.model = model;
-    memcpy(p->wmodel.mat, modelMat, sizeof(p->wmodel.mat));
-    memcpy(p->wmodel.normal, normalMat, sizeof(p->wmodel.normal));
+    memcpy(p->wmodel.mat, modelMats, sizeof(p->wmodel.mat));
+    memcpy(p->wmodel.normal, normalMats, sizeof(p->wmodel.normal));
     p->wmodel.active = true;
+
+    if (count <= 1)
+    {
+        p->releaseModelCopies();
+        return;
+    }
+
+    std::vector<float> verts;
+    model->instanceVertices(modelMats, normalMats, count, verts);
+
+    if (!p->wmodel.vbo)
+        gl.GenBuffers(1, &p->wmodel.vbo);
+    gl.BindBuffer(GL_ARRAY_BUFFER, p->wmodel.vbo);
+    gl.BufferData(GL_ARRAY_BUFFER, verts.size() * sizeof(float), verts.data(), GL_STATIC_DRAW);
+    gl.BindBuffer(GL_ARRAY_BUFFER, 0);
+    p->wmodel.copies = count;
 }
 
 void Sprite::clearWorldModel()
@@ -1621,6 +1657,7 @@ void Sprite::clearWorldModel()
 
     p->wmodel.active = false;
     p->wmodel.model = 0;
+    p->releaseModelCopies();
 }
 
 void Sprite::initDynAttribs()

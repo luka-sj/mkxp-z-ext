@@ -63,7 +63,7 @@ Give a viewport a world camera, then draw the map, characters and models as one 
 - `Viewport#camera_set(matrix)` sets the camera from a 4x4 matrix.
 - `Sprite#world_mesh_set` draws a large batch of textured 3D quads from a single sprite, such as a whole tile map.
 - `Sprite#world_anchor_set(x, y, z)` stands a sprite upright at a point in the world, for characters and billboards.
-- `Sprite#world_model_set` places a `Model3D` in the same scene.
+- `Sprite#world_model_set` places a `Model3D` in the same scene. Given several matrices it draws that many copies of the model together.
 - `depth_mode` and `depth_bias` control depth testing per sprite.
 
 ### 📐 2.5D perspective
