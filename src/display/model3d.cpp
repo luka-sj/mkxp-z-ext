@@ -367,7 +367,10 @@ struct Model3DPrivate
 		if (vbo)
 			gl.DeleteBuffers(1, &vbo);
 		if (program)
+		{
+			Shader::forgetUniforms(program);
 			gl.DeleteProgram(program);
+		}
 		if (vertShader)
 			gl.DeleteShader(vertShader);
 		if (fragShader)
@@ -375,7 +378,10 @@ struct Model3DPrivate
 		if (whiteTex)
 			gl.DeleteTextures(1, &whiteTex);
 		if (customProgram)
+		{
+			Shader::forgetUniforms(customProgram);
 			gl.DeleteProgram(customProgram);
+		}
 		if (customVert)
 			gl.DeleteShader(customVert);
 		if (customFrag)
@@ -938,6 +944,7 @@ void Model3D::setShader(CustomShader *shader)
 	/* Clean up previous custom program */
 	if (p->customProgram)
 	{
+		Shader::forgetUniforms(p->customProgram);
 		gl.DeleteProgram(p->customProgram);
 		p->customProgram = 0;
 	}
@@ -997,6 +1004,7 @@ void Model3D::setShader(CustomShader *shader)
 		gl.GetProgramiv(p->customProgram, GL_INFO_LOG_LENGTH, &logLen);
 		std::string log(logLen, '\0');
 		gl.GetProgramInfoLog(p->customProgram, logLen, 0, &log[0]);
+		Shader::forgetUniforms(p->customProgram);
 		gl.DeleteProgram(p->customProgram); p->customProgram = 0;
 		gl.DeleteShader(p->customVert); p->customVert = 0;
 		gl.DeleteShader(p->customFrag); p->customFrag = 0;
@@ -1060,9 +1068,9 @@ Bitmap *Model3D::renderTo(Bitmap *target, int width, int height)
 
 static void setEffects(GLuint prog, const Vec4 &tone, const Vec4 &color, float fade)
 {
-	GLint uTone  = gl.GetUniformLocation(prog, "u_tone");
-	GLint uColor = gl.GetUniformLocation(prog, "u_color");
-	GLint uFade  = gl.GetUniformLocation(prog, "u_fade");
+	GLint uTone  = Shader::uniformLocation(prog, "u_tone");
+	GLint uColor = Shader::uniformLocation(prog, "u_color");
+	GLint uFade  = Shader::uniformLocation(prog, "u_fade");
 
 	if (uTone >= 0)  gl.Uniform4f(uTone, tone.x, tone.y, tone.z, tone.w);
 	if (uColor >= 0) gl.Uniform4f(uColor, color.x, color.y, color.z, color.w);
@@ -1304,7 +1312,7 @@ void Model3D::renderInto(TEXFBO &target, int width, int height)
 		const UniformMap &uniforms = p->customShader->getUniforms();
 		for (auto it = uniforms.begin(); it != uniforms.end(); ++it)
 		{
-			GLint loc = gl.GetUniformLocation(prog, it->first.c_str());
+			GLint loc = Shader::uniformLocation(prog, it->first);
 			if (loc < 0) continue;
 			const UniformValue &val = it->second;
 			switch (val.type)

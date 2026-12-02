@@ -83,7 +83,9 @@ Give a viewport a world camera, then draw the map, characters and models as one 
 ### ⚡ Performance
 
 - Runs of similar sprites are drawn in one call: plain, corner-placed and perspective sprites that share a bitmap and effects. Draw order stays the same.
-- Shader programs are compiled once and shared.
+- Shader programs are compiled once and shared, and uniform locations are looked up once.
+- World sprites and models outside the viewport are skipped before anything is drawn.
+- `"renderThread": true` in `mkxp.json` runs all drawing on a second core.
 
 ### 🐛 Fixes
 

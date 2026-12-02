@@ -29,6 +29,8 @@
 #include <assert.h>
 #include <string.h>
 #include <iostream>
+#include <map>
+#include <string>
 
 #include "common.h.xxd"
 #include "sprite.frag.xxd"
@@ -104,11 +106,37 @@ Shader::Shader() : initialized(false), ownsProgram(true)
 	program = gl.CreateProgram();
 }
 
+static std::map<GLuint, std::map<std::string, GLint> > &uniformCache()
+{
+	static std::map<GLuint, std::map<std::string, GLint> > cache;
+	return cache;
+}
+
+GLint Shader::uniformLocation(GLuint program, const std::string &name)
+{
+	std::map<std::string, GLint> &known = uniformCache()[program];
+	std::map<std::string, GLint>::iterator found = known.find(name);
+	if (found != known.end())
+		return found->second;
+
+	GLint location = gl.GetUniformLocation(program, name.c_str());
+	known[name] = location;
+	return location;
+}
+
+void Shader::forgetUniforms(GLuint program)
+{
+	uniformCache().erase(program);
+}
+
 Shader::~Shader()
 {
 
 	if (ownsProgram)
+	{
+		forgetUniforms(program);
 		gl.DeleteProgram(program);
+	}
 	gl.DeleteShader(vertShader);
 	gl.DeleteShader(fragShader);
 }

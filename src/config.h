@@ -72,6 +72,7 @@ struct Config {
     int fixedFramerate;
     bool frameSkip;
     bool syncToRefreshrate;
+    bool renderThread;
     
     std::vector<std::string> solidFonts;
     

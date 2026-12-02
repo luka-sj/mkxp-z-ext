@@ -33,6 +33,7 @@
 #include "eventthread.h"
 #include "filesystem.h"
 #include "gl-fun.h"
+#include "gl-thread.h"
 #include "gl-util.h"
 #include "glstate.h"
 #include "intrulist.h"
@@ -1266,7 +1267,7 @@ private:
             };
             FBO::clear();
             metaBlitBufferFlippedScaled(args...);
-            SDL_GL_SwapWindow(threadData->window);
+            GLThread::swap(threadData->window);
             mkxp_angle_direct3d_resize_callback = nullptr;
         }
 
@@ -1375,9 +1376,15 @@ public:
         /* Releasing the GL context before sleeping and making it
          * current again on wakeup seems to avoid the context loss
          * when the app moves into the background on Android */
-        SDL_GL_MakeCurrent(threadData->window, 0);
-        threadData->syncPoint.waitMainSync();
-        SDL_GL_MakeCurrent(threadData->window, glCtx);
+        if (GLThread::active()) {
+            GLThread::releaseContext();
+            threadData->syncPoint.waitMainSync();
+            GLThread::acquireContext();
+        } else {
+            SDL_GL_MakeCurrent(threadData->window, 0);
+            threadData->syncPoint.waitMainSync();
+            SDL_GL_MakeCurrent(threadData->window, glCtx);
+        }
         
         fpsLimiter.resetFrameAdjust();
     }
@@ -1397,7 +1404,8 @@ public:
         if (!(force || multithreadedMode)) return;
         
         SDL_LockMutex(glResourceLock);
-        SDL_GL_MakeCurrent(threadData->window, threadData->glContext);
+        if (!GLThread::active())
+            SDL_GL_MakeCurrent(threadData->window, threadData->glContext);
     }
     
     void releaseLock(bool force = false) {
@@ -2033,7 +2041,7 @@ void Graphics::repaintWait(const AtomicFlag &exitCond, bool checkReset) {
         
         FBO::clear();
         p->metaBlitBufferFlippedScaled(scaleIsSpecial);
-        SDL_GL_SwapWindow(p->threadData->window);
+        GLThread::swap(p->threadData->window);
         p->fpsLimiter.delay();
         
         p->threadData->ethread->notifyFrame();

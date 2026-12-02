@@ -214,6 +214,15 @@
     // "syncToRefreshrate": false,
 
 
+    // Run all drawing on a thread of its own. The game's
+    // thread then only queues its drawing and carries on
+    // with the next frame, which helps where the game is
+    // held back by a single slow core.
+    // (default: disabled)
+    //
+    // "renderThread": false,
+
+
     // A list of fonts to render without alpha blending.
     // (default: none)
     //

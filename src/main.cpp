@@ -45,6 +45,7 @@
 #include "util/exception.h"
 #include "display/gl/gl-debug.h"
 #include "display/gl/gl-fun.h"
+#include "display/gl/gl-thread.h"
 
 #include "filesystem/filesystem.h"
 
@@ -137,6 +138,9 @@ int rgssThreadFun(void *userdata) {
   SDL_GL_MakeCurrent(threadData->window, threadData->glContext);
 #endif
 
+  if (threadData->config.renderThread)
+    GLThread::start(threadData->window, threadData->glContext);
+
   /* Setup AL context */
   static const ALCint attrs[] = {
     /* HRTF is explicitly disabled here because it results in poor-quality audio
@@ -154,6 +158,7 @@ int rgssThreadFun(void *userdata) {
   ALCcontext *alcCtx = alcCreateContext(threadData->alcDev, attrs);
 
   if (!alcCtx) {
+    GLThread::stop();
     rgssThreadError(threadData, "Error creating OpenAL context");
     return 0;
   }
@@ -163,6 +168,7 @@ int rgssThreadFun(void *userdata) {
   try {
     SharedState::initInstance(threadData);
   } catch (const Exception &exc) {
+    GLThread::stop();
     rgssThreadError(threadData, exc.msg);
     alcDestroyContext(alcCtx);
 
@@ -176,6 +182,7 @@ int rgssThreadFun(void *userdata) {
   threadData->ethread->requestTerminate();
 
   SharedState::finiInstance();
+  GLThread::stop();
 
   alcDestroyContext(alcCtx);
 

@@ -72,6 +72,7 @@ namespace {
 }
 
 #define ADOPT_CACHED_PROGRAM(cached_) do { \
+	forgetUniforms(program); \
 	gl.DeleteProgram(program); \
 	gl.DeleteShader(vertShader); \
 	gl.DeleteShader(fragShader); \
@@ -318,7 +319,7 @@ void CustomShaderImpl::applyUniforms(const UniformMap &uniforms)
 {
 	for (UniformMap::const_iterator it = uniforms.begin(); it != uniforms.end(); ++it)
 	{
-		GLint loc = gl.GetUniformLocation(program, it->first.c_str());
+		GLint loc = uniformLocation(program, it->first);
 		if (loc < 0)
 			continue;
 
@@ -356,13 +357,13 @@ void CustomShaderImpl::applyBitmaps(const BitmapMap &bitmaps, int startUnit)
 		if (!bitmap || bitmap->isDisposed())
 			continue;
 
-		GLint loc = gl.GetUniformLocation(program, it->first.c_str());
+		GLint loc = uniformLocation(program, it->first);
 		if (loc < 0)
 			continue;
 
 		// Also set the size inverse uniform if it exists (name + "SizeInv")
 		std::string sizeInvName = it->first + "SizeInv";
-		GLint sizeInvLoc = gl.GetUniformLocation(program, sizeInvName.c_str());
+		GLint sizeInvLoc = uniformLocation(program, sizeInvName);
 
 		TEX::ID tex = bitmap->getGLTypes().tex;
 		setTexUniform(loc, unit, tex);
@@ -754,7 +755,7 @@ void CustomSpriteShaderImpl::applyUniforms(const UniformMap &uniforms)
 {
 	for (UniformMap::const_iterator it = uniforms.begin(); it != uniforms.end(); ++it)
 	{
-		GLint loc = gl.GetUniformLocation(program, it->first.c_str());
+		GLint loc = uniformLocation(program, it->first);
 		if (loc < 0)
 			continue;
 
@@ -792,13 +793,13 @@ void CustomSpriteShaderImpl::applyBitmaps(const BitmapMap &bitmaps, int startUni
 		if (!bitmap || bitmap->isDisposed())
 			continue;
 
-		GLint loc = gl.GetUniformLocation(program, it->first.c_str());
+		GLint loc = uniformLocation(program, it->first);
 		if (loc < 0)
 			continue;
 
 		// Also set the size inverse uniform if it exists (name + "SizeInv")
 		std::string sizeInvName = it->first + "SizeInv";
-		GLint sizeInvLoc = gl.GetUniformLocation(program, sizeInvName.c_str());
+		GLint sizeInvLoc = uniformLocation(program, sizeInvName);
 
 		TEX::ID tex = bitmap->getGLTypes().tex;
 		setTexUniform(loc, unit, tex);
