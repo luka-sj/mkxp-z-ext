@@ -205,6 +205,8 @@ int work(void *)
 	void APIENTRY q##name(A a, B b, C c) { push([=] { real.name(a, b, c); }); drain(); }
 #define S4(name, A, B, C, D) \
 	void APIENTRY q##name(A a, B b, C c, D d) { push([=] { real.name(a, b, c, d); }); drain(); }
+#define S5(name, A, B, C, D, E) \
+	void APIENTRY q##name(A a, B b, C c, D d, E e) { push([=] { real.name(a, b, c, d, e); }); drain(); }
 #define S7(name, A, B, C, D, E, F, G) \
 	void APIENTRY q##name(A a, B b, C c, D d, E e, F f, G g) \
 	{ push([=] { real.name(a, b, c, d, e, f, g); }); drain(); }
@@ -365,6 +367,9 @@ S2(GenVertexArrays, GLsizei, GLuint *)
 NAMES(DeleteVertexArrays)
 Q1(BindVertexArray, GLuint)
 
+S5(GetProgramBinary, GLuint, GLsizei, GLsizei *, GLenum *, void *)
+S4(ProgramBinary, GLuint, GLenum, const void *, GLsizei)
+
 }
 
 void GLThread::start(SDL_Window *win, SDL_GLContext ctx)
@@ -404,6 +409,7 @@ void GLThread::start(SDL_Window *win, SDL_GLContext ctx)
 	GL_VAO_FUN
 	GL_DEBUG_KHR_FUN
 	GL_GREMEMDY_FUN
+	GL_PROGRAM_BINARY_FUN
 #undef GL_FUN
 }
 

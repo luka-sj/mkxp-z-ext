@@ -1267,6 +1267,7 @@ main_source = files(
     'display/gl/gl-fun.cpp',
     'display/gl/gl-meta.cpp',
     'display/gl/gl-thread.cpp',
+    'display/gl/programstore.cpp',
     'display/gl/glstate.cpp',
     'display/gl/scene.cpp',
     'display/gl/shader.cpp',

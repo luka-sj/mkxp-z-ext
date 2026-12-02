@@ -223,6 +223,13 @@
     // "renderThread": false,
 
 
+    // Keep linked shader programs in the user data folder,
+    // so later runs load them instead of compiling.
+    // (default: enabled)
+    //
+    // "shaderCache": true,
+
+
     // A list of fonts to render without alpha blending.
     // (default: none)
     //

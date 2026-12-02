@@ -86,6 +86,7 @@ Give a viewport a world camera, then draw the map, characters and models as one 
 - Shader programs are compiled once and shared, and uniform locations are looked up once.
 - World sprites and models outside the viewport are skipped before anything is drawn.
 - `"renderThread": true` in `mkxp.json` runs all drawing on a second core.
+- Linked shader programs are kept on disk between runs (`"shaderCache"`, on by default), and 3D models share one program per shader.
 
 ### 🐛 Fixes
 

@@ -29,6 +29,7 @@
 #include "gl/gl-util.h"
 #include "gl/glstate.h"
 #include "gl/shader.h"
+#include "gl/programstore.h"
 
 #include "tinyobjloader/tiny_obj_loader.h"
 
@@ -38,6 +39,7 @@
 #include <cmath>
 #include <sstream>
 #include <map>
+#include <unordered_map>
 
 #include <SDL_image.h>
 
@@ -366,22 +368,12 @@ struct Model3DPrivate
 
 		if (vbo)
 			gl.DeleteBuffers(1, &vbo);
-		if (program)
-		{
-			Shader::forgetUniforms(program);
-			gl.DeleteProgram(program);
-		}
 		if (vertShader)
 			gl.DeleteShader(vertShader);
 		if (fragShader)
 			gl.DeleteShader(fragShader);
 		if (whiteTex)
 			gl.DeleteTextures(1, &whiteTex);
-		if (customProgram)
-		{
-			Shader::forgetUniforms(customProgram);
-			gl.DeleteProgram(customProgram);
-		}
 		if (customVert)
 			gl.DeleteShader(customVert);
 		if (customFrag)
@@ -417,44 +409,31 @@ static GLuint sharedDepthRbo(int w, int h)
 /*  Shader compilation helper                                         */
 /* ------------------------------------------------------------------ */
 
-static GLuint compileShader(GLenum type, const char *src, int len,
+static std::string shaderSource(GLenum type, const char *src, int len)
+{
+	/* Prepend common header (precision defines) just like setupShaderSource */
+	extern const uint8_t mkxp_shader_common_h[];
+	extern const size_t mkxp_shader_common_h_len;
+
+	std::string source;
+	if (gl.glsles)
+		source += "#define GLSLES\n";
+	if (type == GL_FRAGMENT_SHADER)
+		source += "#define FRAGMENT_SHADER\n";
+	source.append((const char *)mkxp_shader_common_h, mkxp_shader_common_h_len);
+	source.append(src, len);
+	return source;
+}
+
+static GLuint compileShader(GLenum type, const std::string &source,
                             const char *name)
 {
 	GLuint shader = gl.CreateShader(type);
 
-	/* Prepend common header (precision defines) just like setupShaderSource */
-	static const char glesDefine[] = "#define GLSLES\n";
-	static const char fragDefine[] = "#define FRAGMENT_SHADER\n";
+	const GLchar *sources[1] = { source.c_str() };
+	GLint lengths[1] = { (GLint)source.size() };
 
-	const GLchar *sources[4];
-	GLint lengths[4];
-	int count = 0;
-
-	if (gl.glsles)
-	{
-		sources[count] = glesDefine;
-		lengths[count] = sizeof(glesDefine) - 1;
-		count++;
-	}
-
-	if (type == GL_FRAGMENT_SHADER)
-	{
-		sources[count] = fragDefine;
-		lengths[count] = sizeof(fragDefine) - 1;
-		count++;
-	}
-
-	extern const uint8_t mkxp_shader_common_h[];
-	extern const size_t mkxp_shader_common_h_len;
-	sources[count] = (const GLchar *)mkxp_shader_common_h;
-	lengths[count] = mkxp_shader_common_h_len;
-	count++;
-
-	sources[count] = src;
-	lengths[count] = len;
-	count++;
-
-	gl.ShaderSource(shader, count, sources, lengths);
+	gl.ShaderSource(shader, 1, sources, lengths);
 	gl.CompileShader(shader);
 
 	GLint success = 0;
@@ -472,6 +451,67 @@ static GLuint compileShader(GLenum type, const char *src, int len,
 	}
 
 	return shader;
+}
+
+/* Every model drawing with the same fragment source shares one program, since each draw sets all of its uniforms. */
+static GLuint sharedProgram(const char *frag, int fragLen, const char *fragName)
+{
+	static std::unordered_map<std::string, GLuint> programs;
+
+	const std::string key(frag, fragLen);
+	std::unordered_map<std::string, GLuint>::const_iterator found = programs.find(key);
+	if (found != programs.end())
+		return found->second;
+
+	const std::string vertSource = shaderSource(GL_VERTEX_SHADER,
+	                                            (const char *)mkxp_shader_model3d_vert,
+	                                            mkxp_shader_model3d_vert_len);
+	const std::string fragSource = shaderSource(GL_FRAGMENT_SHADER, frag, fragLen);
+
+	GLuint program = gl.CreateProgram();
+	if (!ProgramStore::load(program, vertSource, fragSource))
+	{
+		GLuint vert = 0, fragShader = 0;
+		try
+		{
+			vert = compileShader(GL_VERTEX_SHADER, vertSource, "model3d.vert");
+			fragShader = compileShader(GL_FRAGMENT_SHADER, fragSource, fragName);
+		}
+		catch (const Exception &)
+		{
+			if (vert)
+				gl.DeleteShader(vert);
+			gl.DeleteProgram(program);
+			throw;
+		}
+
+		gl.AttachShader(program, vert);
+		gl.AttachShader(program, fragShader);
+		gl.BindAttribLocation(program, 0, "a_position");
+		gl.BindAttribLocation(program, 1, "a_normal");
+		gl.BindAttribLocation(program, 2, "a_texCoord");
+		gl.LinkProgram(program);
+		gl.DeleteShader(vert);
+		gl.DeleteShader(fragShader);
+
+		GLint success = 0;
+		gl.GetProgramiv(program, GL_LINK_STATUS, &success);
+		if (!success)
+		{
+			GLint logLen = 0;
+			gl.GetProgramiv(program, GL_INFO_LOG_LENGTH, &logLen);
+			std::string log(logLen, '\0');
+			gl.GetProgramInfoLog(program, logLen, 0, &log[0]);
+			gl.DeleteProgram(program);
+			throw Exception(Exception::MKXPError,
+			                "Model3D: shader link failed:\n%s", log.c_str());
+		}
+
+		ProgramStore::save(program, vertSource, fragSource);
+	}
+
+	programs[key] = program;
+	return program;
 }
 
 /* ------------------------------------------------------------------ */
@@ -787,34 +827,15 @@ Model3D::Model3D(const char *filename, const char *mtlFilename)
 	p->verts = allVerts;
 
 	/* ---- Compile 3D shader ---- */
-	p->vertShader = compileShader(GL_VERTEX_SHADER,
-	                              (const char *)mkxp_shader_model3d_vert,
-	                              mkxp_shader_model3d_vert_len, "model3d.vert");
-	p->fragShader = compileShader(GL_FRAGMENT_SHADER,
-	                              (const char *)mkxp_shader_model3d_frag,
-	                              mkxp_shader_model3d_frag_len, "model3d.frag");
-
-	p->program = gl.CreateProgram();
-	gl.AttachShader(p->program, p->vertShader);
-	gl.AttachShader(p->program, p->fragShader);
-
-	gl.BindAttribLocation(p->program, 0, "a_position");
-	gl.BindAttribLocation(p->program, 1, "a_normal");
-	gl.BindAttribLocation(p->program, 2, "a_texCoord");
-
-	gl.LinkProgram(p->program);
-
-	GLint success = 0;
-	gl.GetProgramiv(p->program, GL_LINK_STATUS, &success);
-	if (!success)
+	try
 	{
-		GLint logLen = 0;
-		gl.GetProgramiv(p->program, GL_INFO_LOG_LENGTH, &logLen);
-		std::string log(logLen, '\0');
-		gl.GetProgramInfoLog(p->program, logLen, 0, &log[0]);
+		p->program = sharedProgram((const char *)mkxp_shader_model3d_frag,
+		                           mkxp_shader_model3d_frag_len, "model3d.frag");
+	}
+	catch (const Exception &)
+	{
 		delete p;
-		throw Exception(Exception::MKXPError,
-		                "Model3D: shader link failed:\n%s", log.c_str());
+		throw;
 	}
 
 	p->u_modelMat     = gl.GetUniformLocation(p->program, "u_modelMat");
@@ -942,12 +963,7 @@ void Model3D::setShader(CustomShader *shader)
 	guardDisposed();
 
 	/* Clean up previous custom program */
-	if (p->customProgram)
-	{
-		Shader::forgetUniforms(p->customProgram);
-		gl.DeleteProgram(p->customProgram);
-		p->customProgram = 0;
-	}
+	p->customProgram = 0;
 	if (p->customVert)
 	{
 		gl.DeleteShader(p->customVert);
@@ -968,50 +984,17 @@ void Model3D::setShader(CustomShader *shader)
 	const std::string &filename = shader->getFilename();
 	const std::string &fragSrc = shader->getSource();
 
-	/* Compile with the 3D vertex shader */
+	/* Link with the 3D vertex shader */
 	try
 	{
-		p->customVert = compileShader(GL_VERTEX_SHADER,
-		                              (const char *)mkxp_shader_model3d_vert,
-		                              mkxp_shader_model3d_vert_len, "model3d.vert");
-		p->customFrag = compileShader(GL_FRAGMENT_SHADER,
-		                              fragSrc.c_str(), fragSrc.size(),
-		                              filename.c_str());
+		p->customProgram = sharedProgram(fragSrc.c_str(), fragSrc.size(), filename.c_str());
 	}
 	catch (const Exception &e)
 	{
-		if (p->customVert) { gl.DeleteShader(p->customVert); p->customVert = 0; }
-		if (p->customFrag) { gl.DeleteShader(p->customFrag); p->customFrag = 0; }
 		p->customShader = 0;
 		throw Exception(Exception::MKXPError,
 		                "Shader '%s' is not compatible with Model3D:\n%s",
 		                filename.c_str(), e.msg.c_str());
-	}
-
-	p->customProgram = gl.CreateProgram();
-	gl.AttachShader(p->customProgram, p->customVert);
-	gl.AttachShader(p->customProgram, p->customFrag);
-	gl.BindAttribLocation(p->customProgram, 0, "a_position");
-	gl.BindAttribLocation(p->customProgram, 1, "a_normal");
-	gl.BindAttribLocation(p->customProgram, 2, "a_texCoord");
-	gl.LinkProgram(p->customProgram);
-
-	GLint success = 0;
-	gl.GetProgramiv(p->customProgram, GL_LINK_STATUS, &success);
-	if (!success)
-	{
-		GLint logLen = 0;
-		gl.GetProgramiv(p->customProgram, GL_INFO_LOG_LENGTH, &logLen);
-		std::string log(logLen, '\0');
-		gl.GetProgramInfoLog(p->customProgram, logLen, 0, &log[0]);
-		Shader::forgetUniforms(p->customProgram);
-		gl.DeleteProgram(p->customProgram); p->customProgram = 0;
-		gl.DeleteShader(p->customVert); p->customVert = 0;
-		gl.DeleteShader(p->customFrag); p->customFrag = 0;
-		p->customShader = 0;
-		throw Exception(Exception::MKXPError,
-		                "Shader '%s' is not compatible with Model3D:\n%s",
-		                filename.c_str(), log.c_str());
 	}
 
 	/* Look up standard uniform locations in the custom program */

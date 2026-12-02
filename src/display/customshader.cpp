@@ -27,6 +27,7 @@
 #include "util/util.h"
 #include "display/gl/gl-fun.h"
 #include "display/gl/glstate.h"
+#include "display/gl/programstore.h"
 #include "display/bitmap.h"
 #include <string>
 #include <cstring>
@@ -243,6 +244,15 @@ CustomShaderImpl::CustomShaderImpl(const char *fragContents, int fragSize,
 		return;
 	}
 
+	if (ProgramStore::load(program, vertSrc, fragSrc))
+	{
+		insertCachedProgram(vertSrc, fragSrc, program);
+		ownsProgram = false;
+		ShaderBase::init();
+		u_time = gl.GetUniformLocation(program, "time");
+		return;
+	}
+
 	// Cache miss — compile + link on our own handles.
 	const GLchar *vertSources[1] = { vertSrc.c_str() };
 	GLint vertLengths[1] = { (GLint)vertSrc.size() };
@@ -301,6 +311,7 @@ CustomShaderImpl::CustomShaderImpl(const char *fragContents, int fragSize,
 		                fragName, log.c_str());
 	}
 
+	ProgramStore::save(program, vertSrc, fragSrc);
 	insertCachedProgram(vertSrc, fragSrc, program);
 	ownsProgram = false;
 
@@ -539,6 +550,15 @@ CustomSpriteShaderImpl::CustomSpriteShaderImpl(const char *fragContents, int fra
 		}
 	}
 
+	const std::string &storedSrc = wrappedSrc.empty() ? fallbackSrc : wrappedSrc;
+	if (ProgramStore::load(program, vertSrc, storedSrc))
+	{
+		insertCachedProgram(vertSrc, storedSrc, program);
+		ownsProgram = false;
+		finishUniformLookups();
+		return;
+	}
+
 	// Cache miss — compile + link on our own handles.
 	const GLchar *vertSources[1] = { vertSrc.c_str() };
 	GLint vertLengths[1] = { (GLint)vertSrc.size() };
@@ -610,6 +630,14 @@ CustomSpriteShaderImpl::CustomSpriteShaderImpl(const char *fragContents, int fra
 			return;
 		}
 
+		if (!wrappedSrc.empty() && ProgramStore::load(program, vertSrc, fallbackSrc))
+		{
+			insertCachedProgram(vertSrc, fallbackSrc, program);
+			ownsProgram = false;
+			finishUniformLookups();
+			return;
+		}
+
 		const GLchar *fragSources[1] = { fallbackSrc.c_str() };
 		GLint fragLengths[1] = { (GLint)fallbackSrc.size() };
 
@@ -649,6 +677,7 @@ CustomSpriteShaderImpl::CustomSpriteShaderImpl(const char *fragContents, int fra
 		                fragName, log.c_str());
 	}
 
+	ProgramStore::save(program, vertSrc, compiledFragSrc);
 	insertCachedProgram(vertSrc, compiledFragSrc, program);
 	ownsProgram = false;
 

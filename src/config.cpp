@@ -157,6 +157,7 @@ void Config::read(int argc, char *argv[]) {
         {"frameSkip", false},
         {"syncToRefreshrate", false},
         {"renderThread", false},
+        {"shaderCache", true},
         {"solidFonts", json::array({})},
         {"renderer", 0},
         {"subImageFix", false},
@@ -305,6 +306,7 @@ try { exp } catch (...) {}
     SET_OPT(frameSkip, boolean);
     SET_OPT(syncToRefreshrate, boolean);
     SET_OPT(renderThread, boolean);
+    SET_OPT(shaderCache, boolean);
     fillStringVec(opts["solidFonts"], solidFonts);
     for (std::string & solidFont : solidFonts)
         std::transform(solidFont.begin(), solidFont.end(), solidFont.begin(),
