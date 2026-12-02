@@ -78,6 +78,7 @@ Give a viewport a world camera, then draw the map, characters and models as one 
 - `Sprite#corners=` pins a sprite's four corners to any points, for skewing and warping.
 - Viewports zoom with `zoom_x` and `zoom_y`.
 - `Graphics.fast_forward = 3` shows only every third frame, so game logic runs up to three times faster.
+- `Graphics.swap_interval = 2` holds every frame for two screen refreshes, for an even 30 fps on a 60 Hz screen when 60 cannot be held.
 - `Graphics.set_screen_regions` moves and rescales parts of the finished frame on the window, for example to lay two screens out side by side.
 
 ### ⚡ Performance

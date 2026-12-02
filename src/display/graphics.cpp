@@ -1059,6 +1059,8 @@ struct GraphicsPrivate {
     int fastForward;
     int fastForwardCount;
 
+    int swapInterval;
+
     double shaderTimeScale;
     double shaderTimeBase;
     double shaderTimeAccum;
@@ -1096,6 +1098,7 @@ struct GraphicsPrivate {
     frameRate(DEF_FRAMERATE), frameCount(0), brightness(255),
     fpsLimiter(frameRate), useFrameSkip(rtData->config.frameSkip),
     fastForward(1), fastForwardCount(0),
+    swapInterval((rtData->config.vsync || rtData->config.syncToRefreshrate) ? 1 : 0),
     shaderTimeScale(1), shaderTimeBase(0), shaderTimeAccum(0), frozen(false),
     last_update(0), last_avg_update(0), backingScaleFactor(1), integerScaleFactor(0, 0),
     integerScaleActive(rtData->config.integerScaling.active),
@@ -1993,6 +1996,14 @@ void Graphics::setScale(double factor) {
 bool Graphics::getFrameskip() const { return p->useFrameSkip; }
 
 void Graphics::setFrameskip(bool value) { p->useFrameSkip = value; }
+
+int Graphics::getSwapInterval() const { return p->swapInterval; }
+
+void Graphics::setSwapInterval(int value) {
+    value = clamp(value, 0, 4);
+    if (SDL_GL_SetSwapInterval(value) == 0)
+        p->swapInterval = value;
+}
 
 int Graphics::getFastForward() const { return p->fastForward; }
 
