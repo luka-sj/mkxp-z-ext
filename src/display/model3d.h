@@ -96,6 +96,7 @@ public:
 	float getBBoxWidth() const;
 	float getBBoxHeight() const;
 	float getBBoxDepth() const;
+	void getBounds(float min[3], float max[3]) const;
 
 	/* Custom shader */
 	CustomShader *getShader() const;

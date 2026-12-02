@@ -205,6 +205,7 @@ struct SpritePrivate
         float normal[16];
         GLuint vbo;
         int copies;
+        float bmin[3], bmax[3];
     } wmodel;
 
     EtcTemps tmp;
@@ -280,6 +281,8 @@ struct SpritePrivate
         wmodel.model = 0;
         wmodel.vbo = 0;
         wmodel.copies = 1;
+        memset(wmodel.bmin, 0, sizeof(wmodel.bmin));
+        memset(wmodel.bmax, 0, sizeof(wmodel.bmax));
     }
 
     ~SpritePrivate()
@@ -744,6 +747,46 @@ struct SpritePrivate
         wmesh.qArray->commit();
     }
 
+    bool outsideScene(float minX, float maxX, float minY, float maxY) const
+    {
+        const IntRect &r = sceneGeo.rect;
+        return maxX < r.x || minX > r.x + r.w || maxY < r.y || minY > r.y + r.h;
+    }
+
+    bool anchoredOutsideScene(const float *m) const
+    {
+        if (m[0] == 0.0f && m[5] == 0.0f && m[14] == 2.0f)
+            return true;
+
+        const float w = adjustedSrcRect.w, h = adjustedSrcRect.h;
+        const float xs[4] = { m[12], m[0] * w + m[12], m[4] * h + m[12], m[0] * w + m[4] * h + m[12] };
+        const float ys[4] = { m[13], m[1] * w + m[13], m[5] * h + m[13], m[1] * w + m[5] * h + m[13] };
+        return outsideScene(*std::min_element(xs, xs + 4), *std::max_element(xs, xs + 4),
+                            *std::min_element(ys, ys + 4), *std::max_element(ys, ys + 4));
+    }
+
+    bool modelOutsideScene(const float world[16]) const
+    {
+        float minX = 0, maxX = 0, minY = 0, maxY = 0;
+        for (int i = 0; i < 8; ++i)
+        {
+            const float x = (i & 1) ? wmodel.bmax[0] : wmodel.bmin[0];
+            const float y = (i & 2) ? wmodel.bmax[1] : wmodel.bmin[1];
+            const float z = (i & 4) ? wmodel.bmax[2] : wmodel.bmin[2];
+            const float w = world[3] * x + world[7] * y + world[11] * z + world[15];
+            if (w <= 0.0001f)
+                return false;
+
+            const float sx = (world[0] * x + world[4] * y + world[8] * z + world[12]) / w;
+            const float sy = (world[1] * x + world[5] * y + world[9] * z + world[13]) / w;
+            minX = i ? std::min(minX, sx) : sx;
+            maxX = i ? std::max(maxX, sx) : sx;
+            minY = i ? std::min(minY, sy) : sy;
+            maxY = i ? std::max(maxY, sy) : sy;
+        }
+        return outsideScene(minX, maxX, minY, maxY);
+    }
+
     void releaseModelCopies()
     {
         if (wmodel.vbo)
@@ -788,6 +831,8 @@ struct SpritePrivate
             memcpy(world, cam, sizeof(world));
         else
             mulMat(world, cam, wmodel.mat);
+        if (modelOutsideScene(world))
+            return;
         mulMat(mvp, proj, world);
 
         glState.blendMode.pushSet(blendType);
@@ -1637,11 +1682,21 @@ void Sprite::setWorldModel(Model3D *model, const float *modelMats, const float *
     if (count <= 1)
     {
         p->releaseModelCopies();
+        model->getBounds(p->wmodel.bmin, p->wmodel.bmax);
         return;
     }
 
     std::vector<float> verts;
     model->instanceVertices(modelMats, normalMats, count, verts);
+
+    for (int k = 0; k < 3; ++k)
+        p->wmodel.bmin[k] = p->wmodel.bmax[k] = verts.empty() ? 0.0f : verts[k];
+    for (size_t v = 0; v + 8 <= verts.size(); v += 8)
+        for (int k = 0; k < 3; ++k)
+        {
+            p->wmodel.bmin[k] = std::min(p->wmodel.bmin[k], verts[v + k]);
+            p->wmodel.bmax[k] = std::max(p->wmodel.bmax[k], verts[v + k]);
+        }
 
     if (!p->wmodel.vbo)
         gl.GenBuffers(1, &p->wmodel.vbo);
@@ -1947,6 +2002,8 @@ void Sprite::draw()
      * straight through (no position/origin/zoom/rotation). */
     const float *spriteMat;
     const float *worldMat = p->worldMatrix();
+    if (worldMat && !p->wmesh.active && p->anchoredOutsideScene(worldMat))
+        return;
     const int depthMode = worldMat ? p->depthMode : 0;
     if (worldMat)
         spriteMat = worldMat;

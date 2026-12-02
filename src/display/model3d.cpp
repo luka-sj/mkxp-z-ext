@@ -917,6 +917,14 @@ float Model3D::getBBoxDepth() const
 	return p->bboxMax[2] - p->bboxMin[2];
 }
 
+void Model3D::getBounds(float min[3], float max[3]) const
+{
+	guardDisposed();
+
+	memcpy(min, p->bboxMin, sizeof(p->bboxMin));
+	memcpy(max, p->bboxMax, sizeof(p->bboxMax));
+}
+
 CustomShader *Model3D::getShader() const
 {
 	guardDisposed();
