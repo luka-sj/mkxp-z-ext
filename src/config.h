@@ -95,6 +95,7 @@ struct Config {
     bool enableSettings;
     bool allowSymlinks;
     bool pathCache;
+    std::string pathCacheFile;
     
     std::string dataPathOrg;
     std::string dataPathApp;

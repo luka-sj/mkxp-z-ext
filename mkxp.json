@@ -395,6 +395,14 @@
     //
     // "pathCache": true,
 
+    // Keep the path cache in this file and load it from there on later
+    // starts, so a slow card is not scanned at every launch. Delete the
+    // file whenever files are added or removed; System.reload_cache
+    // scans again and rewrites it
+    // (default: none)
+    //
+    // "pathCacheFile": "pathcache.txt",
+
     // Add 'rtp1', 'rtp2.zip' and 'game.rgssad' to the asset search path
     // (multiple allowed). You can use folders, RGSS archives, and any archive
     // formats supported by PhysicsFS; see the compatibility list at:

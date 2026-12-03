@@ -145,7 +145,7 @@ struct SharedStatePrivate
 			fileSystem.addPath(config.rtps[i].c_str());
 
 		if (config.pathCache)
-			fileSystem.createPathCache();
+			fileSystem.createPathCache(config.pathCacheFile.c_str());
 
 		fileSystem.initFontSets(fontState);
 

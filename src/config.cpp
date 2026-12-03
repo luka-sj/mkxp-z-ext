@@ -185,6 +185,7 @@ void Config::read(int argc, char *argv[]) {
         {"BGMTrackCount", 1},
         {"customScript", ""},
         {"pathCache", true},
+        {"pathCacheFile", ""},
         {"useScriptNames", true},
         {"preloadScript", json::array({})},
         {"postloadScript", json::array({})},
@@ -328,6 +329,7 @@ try { exp } catch (...) {}
     SET_OPT_CUSTOMKEY(SE.sourceCount, SESourceCount, integer);
     SET_OPT_CUSTOMKEY(BGM.trackCount, BGMTrackCount, integer);
     SET_STRINGOPT(customScript, customScript);
+    SET_STRINGOPT(pathCacheFile, pathCacheFile);
     SET_OPT(useScriptNames, boolean);
     SET_OPT(dumpAtlas, boolean);
     
