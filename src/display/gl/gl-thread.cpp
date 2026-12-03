@@ -141,6 +141,55 @@ void *keep(const void *data, size_t bytes)
 	return copy;
 }
 
+const GLsizei reserveSize = 32;
+
+struct Reserve
+{
+	std::vector<GLuint> names;
+	bool refilling;
+};
+
+Reserve textureNames;
+Reserve bufferNames;
+Reserve framebufferNames;
+Reserve vertexArrayNames;
+
+template<typename Gen>
+void refill(Reserve &reserve, Gen gen)
+{
+	GLuint made[reserveSize];
+	gen(reserveSize, made);
+
+	SDL_LockMutex(lock);
+	reserve.names.insert(reserve.names.end(), made, made + reserveSize);
+	reserve.refilling = false;
+	SDL_UnlockMutex(lock);
+}
+
+void refillTextures() { refill(textureNames, real.GenTextures); }
+void refillBuffers() { refill(bufferNames, real.GenBuffers); }
+void refillFramebuffers() { refill(framebufferNames, real.GenFramebuffers); }
+void refillVertexArrays() { refill(vertexArrayNames, real.GenVertexArrays); }
+
+bool takeNames(Reserve &reserve, GLsizei n, GLuint *out, bool &wantsRefill)
+{
+	SDL_LockMutex(lock);
+	const bool enough = n > 0 && reserve.names.size() >= (size_t) n;
+	if (enough)
+	{
+		for (GLsizei i = 0; i < n; ++i)
+		{
+			out[i] = reserve.names.back();
+			reserve.names.pop_back();
+		}
+	}
+	wantsRefill = !reserve.refilling && reserve.names.size() < (size_t) reserveSize;
+	if (wantsRefill)
+		reserve.refilling = true;
+	SDL_UnlockMutex(lock);
+	return enough;
+}
+
 int work(void *)
 {
 	SDL_GL_MakeCurrent(window, context);
@@ -198,6 +247,20 @@ int work(void *)
 	void APIENTRY q##name(A a, B b, C c, D d, E e, F f, G g, H h, I i, J j) \
 	{ push([=] { real.name(a, b, c, d, e, f, g, h, i, j); }); }
 
+/* These hand out names made ahead, and wait for the queue only when none are left. */
+#define RESERVED(name, reserve, refiller) \
+	void APIENTRY q##name(GLsizei n, GLuint *names) \
+	{ \
+		bool wantsRefill = false; \
+		const bool taken = takeNames(reserve, n, names, wantsRefill); \
+		if (wantsRefill) \
+			push([] { refiller(); }); \
+		if (taken) \
+			return; \
+		push([=] { real.name(n, names); }); \
+		drain(); \
+	}
+
 /* These hand memory of the caller to the driver or read from it, so they wait for the call to run. */
 #define S2(name, A, B) \
 	void APIENTRY q##name(A a, B b) { push([=] { real.name(a, b); }); drain(); }
@@ -248,7 +311,7 @@ Q1(DepthFunc, GLenum)
 Q1(DepthMask, GLboolean)
 Q1(CullFace, GLenum)
 
-S2(GenTextures, GLsizei, GLuint *)
+RESERVED(GenTextures, textureNames, refillTextures)
 NAMES(DeleteTextures)
 Q2(BindTexture, GLenum, GLuint)
 Q3(TexParameteri, GLenum, GLenum, GLint)
@@ -274,7 +337,7 @@ void APIENTRY qTexSubImage2D(GLenum target, GLint level, GLint xoffset, GLint yo
 S2(DebugMessageCallback, _GLDEBUGPROC, const void *)
 S2(StringMarker, GLsizei, const GLvoid *)
 
-S2(GenBuffers, GLsizei, GLuint *)
+RESERVED(GenBuffers, bufferNames, refillBuffers)
 NAMES(DeleteBuffers)
 Q2(BindBuffer, GLenum, GLuint)
 
@@ -350,7 +413,7 @@ Q6(VertexAttribPointer, GLuint, GLint, GLenum, GLboolean, GLsizei, const GLvoid 
 
 Q0(ReleaseShaderCompiler)
 
-S2(GenFramebuffers, GLsizei, GLuint *)
+RESERVED(GenFramebuffers, framebufferNames, refillFramebuffers)
 NAMES(DeleteFramebuffers)
 Q2(BindFramebuffer, GLenum, GLuint)
 Q5(FramebufferTexture2D, GLenum, GLenum, GLenum, GLuint, GLint)
@@ -363,7 +426,7 @@ Q4(FramebufferRenderbuffer, GLenum, GLenum, GLenum, GLuint)
 
 Q10(BlitFramebuffer, GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLbitfield, GLenum)
 
-S2(GenVertexArrays, GLsizei, GLuint *)
+RESERVED(GenVertexArrays, vertexArrayNames, refillVertexArrays)
 NAMES(DeleteVertexArrays)
 Q1(BindVertexArray, GLuint)
 
