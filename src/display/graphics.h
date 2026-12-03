@@ -34,6 +34,7 @@ struct GraphicsPrivate;
 struct AtomicFlag;
 struct THEORAPLAY_VideoFrame;
 struct Movie;
+struct TEXFBO;
 
 class Graphics
 {
@@ -97,6 +98,8 @@ public:
 
 	/* <internal> */
 	Scene *getScreen() const;
+	unsigned int sceneDepthTexture(int &width, int &height) const;
+	TEXFBO &effectTarget(int width, int height);
 	/* Repaint screen with static image until exitCond
 	 * is set. Observes reset flag on top of shutdown
 	 * if "checkReset" */

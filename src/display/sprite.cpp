@@ -30,6 +30,7 @@
 #include "util.h"
 #include "customshader.h"
 #include "model3d.h"
+#include "graphics.h"
 
 #include "gl-util.h"
 #include "quad.h"
@@ -195,6 +196,7 @@ struct SpritePrivate
 
     int depthMode;
     float depthBias;
+    float shaderScale;
     float worldMat[16];
 
     struct
@@ -277,6 +279,7 @@ struct SpritePrivate
         wmesh.qArray = 0;
         depthMode = 0;
         depthBias = 0.0f;
+        shaderScale = 1.0f;
         wmodel.active = false;
         wmodel.model = 0;
         wmodel.vbo = 0;
@@ -1669,6 +1672,7 @@ size_t Sprite::worldMeshSize() const
 
 DEF_ATTR_SIMPLE(Sprite, DepthMode, int, p->depthMode)
 DEF_ATTR_SIMPLE(Sprite, DepthBias, float, p->depthBias)
+DEF_ATTR_SIMPLE(Sprite, ShaderScale, float, p->shaderScale)
 
 void Sprite::setWorldModel(Model3D *model, const float *modelMats, const float *normalMats, int count)
 {
@@ -2038,6 +2042,65 @@ void Sprite::draw()
         const Vec4 *blend = (flashing && flashColor.w > p->color->norm.w) ?
         &flashColor : &p->color->norm;
 
+        auto drawOffscreen = [&](CustomSpriteShaderImpl *shader, unsigned depthUnit)
+        {
+            Graphics &graphics = shState->graphics();
+            const IntRect full = glState.viewport.get();
+            int divisor = (int) lroundf(1.0f / clamp(p->shaderScale, 0.125f, 1.0f));
+            divisor = clamp(divisor, 1, 8);
+            const int tw = (full.w + divisor - 1) / divisor;
+            const int th = (full.h + divisor - 1) / divisor;
+
+            int depthW = 0, depthH = 0;
+            TEX::ID depthTex(graphics.sceneDepthTexture(depthW, depthH));
+            Vec4 depthMap;
+            if (depthTex != TEX::ID(0) && depthW > 0 && depthH > 0)
+                depthMap = Vec4((float) divisor / depthW, (float) divisor / depthH,
+                                (0.5f - 0.5f * divisor) / depthW, (0.5f - 0.5f * divisor) / depthH);
+            shader->setSceneDepth(depthUnit, depthTex, depthMap);
+            shader->projMat.set(Vec2i(tw * divisor, th * divisor));
+
+            const FBO::ID screenFBO = FBO::boundFramebufferID;
+            TEXFBO &target = graphics.effectTarget(tw, th);
+            FBO::bind(target.fbo);
+            glState.viewport.pushSet(IntRect(0, 0, tw, th));
+            glState.scissorTest.pushSet(false);
+            glState.clearColor.pushSet(Vec4());
+            FBO::clear();
+            glState.clearColor.pop();
+
+            shader->bind();
+            glState.blend.pushSet(false);
+            p->bitmap->bindTex(*shader, false);
+            p->drawGeometry();
+            glState.blend.pop();
+
+            glState.scissorTest.pop();
+            glState.viewport.pop();
+            FBO::bind(screenFBO);
+
+            if (depthTex != TEX::ID(0))
+            {
+                gl.ActiveTexture(GL_TEXTURE0 + depthUnit);
+                gl.BindTexture(GL_TEXTURE_2D, 0);
+                gl.ActiveTexture(GL_TEXTURE0);
+            }
+
+            SimpleShader &simple = shState->shaders().simple;
+            simple.bind();
+            simple.applyViewportProj();
+            simple.setTexSize(Vec2i(tw, th));
+            simple.setTranslation(Vec2i());
+            TEX::bind(target.tex);
+
+            Quad &quad = shState->gpQuad();
+            quad.setTexPosRect(FloatRect(0, 0, tw, th), FloatRect(0, 0, tw * divisor, th * divisor));
+            quad.setColor(Vec4(1, 1, 1, 1));
+            glState.blendMode.pushSet(p->blendType);
+            quad.draw();
+            glState.blendMode.pop();
+        };
+
         auto drawCustomShader = [&](CustomShader *customShader)
         {
             CustomSpriteShaderImpl *shader = customShader->getSpriteShader();
@@ -2077,6 +2140,15 @@ void Sprite::draw()
             shader->applyBitmaps(customShader->getBitmaps(), 1);
 
             base = shader;
+
+            if (!depthMode && (p->shaderScale < 1.0f || shader->usesSceneDepth()) &&
+                shState->graphics().isPingPongFramebufferActive())
+            {
+                drawOffscreen(shader, customShader->getBitmaps().size() + 1);
+                return;
+            }
+            if (shader->usesSceneDepth())
+                shader->setSceneDepth(0, TEX::ID(0), Vec4());
 
             glState.blendMode.pushSet(p->blendType);
             p->bitmap->bindTex(*base, false);

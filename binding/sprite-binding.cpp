@@ -460,6 +460,7 @@ RB_METHOD_GUARD_END
 
 DEF_PROP_I(Sprite, DepthMode)
 DEF_PROP_F(Sprite, DepthBias)
+DEF_PROP_F(Sprite, ShaderScale)
 
 RB_METHOD_GUARD(spriteWorldModelSet) {
     Sprite *s = getPrivateData<Sprite>(self);
@@ -578,6 +579,7 @@ void spriteBindingInit() {
     _rb_define_method(klass, "world_mesh_size", spriteWorldMeshSize);
     INIT_PROP_BIND(Sprite, DepthMode, "depth_mode");
     INIT_PROP_BIND(Sprite, DepthBias, "depth_bias");
+    INIT_PROP_BIND(Sprite, ShaderScale, "shader_scale");
     _rb_define_method(klass, "world_model_set", spriteWorldModelSet);
     _rb_define_method(klass, "world_model_clear", spriteWorldModelClear);
 }

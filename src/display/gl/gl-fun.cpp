@@ -212,4 +212,7 @@ void initGLFunctions()
     
     if (!gles || glMajor >= 3 || HAVE_EXT(OES_texture_npot))
         gl.npot_repeat = true;
+
+    if (!gles || glMajor >= 3)
+        gl.depth_texture = true;
 }

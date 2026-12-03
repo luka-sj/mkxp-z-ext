@@ -246,6 +246,7 @@ struct GLFunctions
 	bool glsles;
 	bool unpack_subimage;
 	bool npot_repeat;
+	bool depth_texture;
 
 #undef GL_FUN
 };

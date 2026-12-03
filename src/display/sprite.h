@@ -127,6 +127,9 @@ public:
 	/* Added to an anchored sprite's depth, in the camera's z units. */
 	DECL_ATTR( DepthBias, float )
 
+	/* Draws the sprite's custom shaders at this fraction of the screen size, one over a whole number. */
+	DECL_ATTR( ShaderScale, float )
+
 	/* Draws a 3D model through the viewport camera in place of the bitmap;
 	 * both matrices are column-major. `count` copies draw together, each
 	 * with its own pair of matrices. */

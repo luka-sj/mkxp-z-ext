@@ -706,6 +706,9 @@ void CustomSpriteShaderImpl::finishUniformLookups()
 	u_stdOpacity = gl.GetUniformLocation(program, "opacity");
 	u_stdTone = gl.GetUniformLocation(program, "tone");
 	u_stdColor = gl.GetUniformLocation(program, "color");
+
+	u_sceneDepth = gl.GetUniformLocation(program, "sceneDepth");
+	u_sceneDepthMap = gl.GetUniformLocation(program, "sceneDepthMap");
 }
 
 void CustomSpriteShaderImpl::setSpriteMat(const float value[16])
@@ -778,6 +781,14 @@ void CustomSpriteShaderImpl::setStdColor(const Vec4 &value)
 {
 	if (u_stdColor >= 0)
 		gl.Uniform4f(u_stdColor, value.x, value.y, value.z, value.w);
+}
+
+void CustomSpriteShaderImpl::setSceneDepth(unsigned unit, TEX::ID tex, const Vec4 &map)
+{
+	if (u_sceneDepth >= 0 && tex != TEX::ID(0))
+		setTexUniform(u_sceneDepth, unit, tex);
+	if (u_sceneDepthMap >= 0)
+		gl.Uniform4f(u_sceneDepthMap, map.x, map.y, map.z, map.w);
 }
 
 void CustomSpriteShaderImpl::applyUniforms(const UniformMap &uniforms)
