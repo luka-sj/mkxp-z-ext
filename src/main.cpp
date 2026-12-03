@@ -288,6 +288,9 @@ int main(int argc, char *argv[]) {
     /* now we load the config */
     Config conf;
     conf.read(argc, argv);
+    for (auto &it : conf.rubyEnvironment)
+      if (!getenv(it.first.c_str()))
+        mkxp_setenv(it.first.c_str(), it.second.c_str());
     if (conf.windowTitle.empty())
       conf.windowTitle = conf.game.title;
 

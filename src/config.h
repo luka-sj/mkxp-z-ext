@@ -27,6 +27,7 @@
 #include <set>
 #include <string>
 #include <vector>
+#include <map>
 
 struct Config {
     // Used for sending the JSON data to Ruby as System::CONFIG
@@ -135,6 +136,9 @@ struct Config {
     bool fontOutlineCrop;
     
     std::vector<std::string> rubyLoadpaths;
+
+    /* Environment variables set before Ruby starts, unless already set, such as the RUBY_GC_ ones. */
+    std::map<std::string, std::string> rubyEnvironment;
 
     /* Editor flags */
     struct {

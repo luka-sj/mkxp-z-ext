@@ -87,6 +87,8 @@ Give a viewport a world camera, then draw the map, characters and models as one 
 - World sprites and models outside the viewport are skipped before anything is drawn.
 - `"renderThread": true` in `mkxp.json` runs all drawing on a second core.
 - Linked shader programs are kept on disk between runs (`"shaderCache"`, on by default), and 3D models share one program per shader.
+- `"rubyEnvironment"` in `mkxp.json` sets environment variables before Ruby starts, such as its garbage collector settings.
+- A sprite's custom shaders can draw at a fraction of the screen (`Sprite#shader_scale`) and read the scene's depth (`sceneDepth`), and `Bitmap#draw_shader` runs a custom shader into a bitmap.
 
 ### 🐛 Fixes
 

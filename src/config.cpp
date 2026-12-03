@@ -204,6 +204,7 @@ void Config::read(int argc, char *argv[]) {
         {"JITMinCalls", 10000},
         {"YJITEnable", false},
         {"dumpAtlas", false},
+        {"rubyEnvironment", json::object({})},
         {"bindingNames", json::object({
             {"a", "A"},
             {"b", "B"},
@@ -243,6 +244,7 @@ try { exp } catch (...) {}
     json::value baseConf = readConfFile(CONF_FILE);
     copyObject(optsJ, baseConf);
     copyObject(opts["bindingNames"], baseConf.as_object()["bindingNames"], "bindingNames .");
+    copyObject(opts["rubyEnvironment"], baseConf.as_object()["rubyEnvironment"], "rubyEnvironment .");
     
 #define SET_OPT_CUSTOMKEY(var, key, type) GUARD(var = opts[#key].as_##type();)
 #define SET_OPT(var, type) SET_OPT_CUSTOMKEY(var, var, type)
@@ -344,6 +346,16 @@ try { exp } catch (...) {}
     SET_OPT(fontHeightReporting, integer);
     SET_OPT(fontOutlineCrop, boolean);
     fillStringVec(opts["rubyLoadpath"], rubyLoadpaths);
+
+    rubyEnvironment.clear();
+    for (auto &it : opts["rubyEnvironment"].as_object()) {
+        if (it.second.is_string())
+            rubyEnvironment[it.first] = it.second.as_string();
+        else if (it.second.is_number()) {
+            double value = it.second.as_number();
+            rubyEnvironment[it.first] = value == (long long) value ? std::to_string((long long) value) : std::to_string(value);
+        }
+    }
     
     auto &bnames = opts["bindingNames"].as_object();
     

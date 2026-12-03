@@ -230,6 +230,13 @@
     // "shaderCache": true,
 
 
+    // Environment variables set before Ruby starts, unless already
+    // set, such as Ruby's garbage collector settings.
+    // (default: none)
+    //
+    // "rubyEnvironment": {"RUBY_GC_HEAP_OLDOBJECT_LIMIT_FACTOR": "4.0"},
+
+
     // A list of fonts to render without alpha blending.
     // (default: none)
     //
