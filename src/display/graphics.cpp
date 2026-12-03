@@ -1039,6 +1039,26 @@ private:
 
 std::function<void ()> mkxp_angle_direct3d_resize_callback = nullptr;
 
+// A launcher still drawing the screen deletes this file once it has let go of it.
+static void waitForHandoff() {
+    static bool done = false;
+    if (done)
+        return;
+    done = true;
+
+    const char *path = getenv("MKXPZ_HANDOFF_FILE");
+    if (!path || !*path)
+        return;
+
+    FILE *file = fopen(path, "w");
+    if (!file)
+        return;
+    fclose(file);
+
+    for (int i = 0; i < 600 && access(path, F_OK) == 0; ++i)
+        SDL_Delay(5);
+}
+
 struct GraphicsPrivate {
     /* Screen resolution, ie. the resolution at which
      * RGSS renders at (settable with Graphics.resize_screen).
@@ -1281,6 +1301,7 @@ struct GraphicsPrivate {
 private:
     template <typename... Args> void swapGLBufferImpl(const Vec2i &screenSize, TEXFBO &source, int scaleIsSpecial, Args... args) {
         fpsLimiter.delay();
+        waitForHandoff();
 
         GLMeta::blitBeginScreen(screenSize, scaleIsSpecial);
         GLMeta::blitSource(source, scaleIsSpecial);
@@ -2074,9 +2095,10 @@ void Graphics::repaintWait(const AtomicFlag &exitCond, bool checkReset) {
 
     int scaleIsSpecial = GLMeta::blitScaleIsSpecial(p->integerScaleBuffer, false, IntRect(0, 0, p->scSize.x, p->scSize.y), lastFrame, IntRect(0, 0, p->scRes.x, p->scRes.y));
 
+    waitForHandoff();
     GLMeta::blitBeginScreen(p->winSize, scaleIsSpecial);
     GLMeta::blitSource(lastFrame, scaleIsSpecial);
-    
+
     while (!exitCond) {
         shState->checkShutdown();
         

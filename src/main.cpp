@@ -818,7 +818,8 @@ static SDL_GLContext initGL(SDL_Window *win, Config &conf,
 
   gl.ClearColor(0, 0, 0, 1);
   gl.Clear(GL_COLOR_BUFFER_BIT);
-  SDL_GL_SwapWindow(win);
+  if (!getenv("MKXPZ_HANDOFF_FILE"))
+    SDL_GL_SwapWindow(win);
 
   printGLInfo();
 
