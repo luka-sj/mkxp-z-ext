@@ -40,6 +40,7 @@
 
 #include "binding.h"
 #include "sharedstate.h"
+#include "programstore.h"
 #include "eventthread.h"
 #include "util/debugwriter.h"
 #include "util/exception.h"
@@ -164,6 +165,8 @@ int rgssThreadFun(void *userdata) {
   }
 
   alcMakeContextCurrent(alcCtx);
+
+  ProgramStore::configure(threadData->config.customDataPath, threadData->config.shaderCache);
 
   try {
     SharedState::initInstance(threadData);

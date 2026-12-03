@@ -27,6 +27,7 @@
 /* Keeps linked shader programs on disk between runs, keyed by their sources and the driver. */
 namespace ProgramStore
 {
+	void configure(const std::string &dataPath, bool enabled);
 	bool load(GLuint program, const std::string &vert, const std::string &frag);
 	void save(GLuint program, const std::string &vert, const std::string &frag);
 }

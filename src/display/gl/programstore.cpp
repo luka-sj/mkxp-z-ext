@@ -41,6 +41,9 @@
 
 namespace
 {
+	std::string storePath;
+	bool storeEnabled = false;
+
 	const char MAGIC[4] = { 'M', 'K', 'P', 'B' };
 	const uint32_t VERSION = 1;
 	const uint32_t MAX_SIZE = 64u << 20;
@@ -83,7 +86,7 @@ namespace
 		if (state < 0)
 		{
 			GLint formats = 0;
-			if (shState && shState->config().shaderCache && gl.GetProgramBinary && gl.ProgramBinary)
+			if (storeEnabled && gl.GetProgramBinary && gl.ProgramBinary)
 				gl.GetIntegerv(GL_NUM_PROGRAM_BINARY_FORMATS, &formats);
 			state = formats > 0 ? 1 : 0;
 		}
@@ -101,7 +104,7 @@ namespace
 
 	std::string directory()
 	{
-		return shState->config().customDataPath + "/shaders";
+		return storePath + "/shaders";
 	}
 
 	std::string pathFor(uint64_t key)
@@ -119,6 +122,12 @@ namespace
 		mkdir(path.c_str(), 0755);
 #endif
 	}
+}
+
+void ProgramStore::configure(const std::string &dataPath, bool enabled)
+{
+	storePath = dataPath;
+	storeEnabled = enabled && !dataPath.empty();
 }
 
 bool ProgramStore::load(GLuint program, const std::string &vert, const std::string &frag)

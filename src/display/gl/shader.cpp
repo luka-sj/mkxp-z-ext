@@ -24,6 +24,7 @@
 #include "graphics.h"
 #include "sharedstate.h"
 #include "glstate.h"
+#include "programstore.h"
 #include "exception.h"
 
 #include <assert.h>
@@ -167,6 +168,18 @@ std::string Shader::commonHeaderSource(bool fragmentShader)
 	return src;
 }
 
+static std::string fullShaderSource(GLenum type, const unsigned char *body, int bodySize)
+{
+	std::string src;
+	if (gl.glsles)
+		src += "#define GLSLES\n";
+	if (type == GL_FRAGMENT_SHADER)
+		src += "#define FRAGMENT_SHADER\n";
+	src.append((const char*) mkxp_shader_common_h, mkxp_shader_common_h_len);
+	src.append((const char*) body, bodySize);
+	return src;
+}
+
 static void setupShaderSource(GLuint shader, GLenum type,
                               const unsigned char *body, int bodySize)
 {
@@ -218,6 +231,14 @@ void Shader::init(const unsigned char *vert, int vertSize,
 
 	GLint success;
 
+	const std::string vertSrc = fullShaderSource(GL_VERTEX_SHADER, vert, vertSize);
+	const std::string fragSrc = fullShaderSource(GL_FRAGMENT_SHADER, frag, fragSize);
+	if (ProgramStore::load(program, vertSrc, fragSrc))
+	{
+		initialized = true;
+		return;
+	}
+
 	/* Compile vertex shader */
 	setupShaderSource(vertShader, GL_VERTEX_SHADER, vert, vertSize);
 	gl.CompileShader(vertShader);
@@ -266,6 +287,7 @@ void Shader::init(const unsigned char *vert, int vertSize,
 	                    programName, vertName, fragName);
 	}
 
+	ProgramStore::save(program, vertSrc, fragSrc);
 	initialized = true;
 }
 
