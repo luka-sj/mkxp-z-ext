@@ -25,4 +25,5 @@ diff_files =
     ruby-4.0-windows-builtin-setjmp.patch,
     ruby-4.0-mkxp-z-patches.patch,
     ruby-4.0-mkxp-z-patches-windows-libs.patch,
+    ruby-4.0-yjit-frame-budget.patch,
     end-of-diff-files.patch

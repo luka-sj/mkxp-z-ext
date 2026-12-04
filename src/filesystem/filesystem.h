@@ -43,7 +43,7 @@ public:
     void removePath(const char *path, bool reload = false);
 
 	/* Call these after the last 'addPath()' */
-	void createPathCache();
+	void createPathCache(const char *cacheFile = 0);
     
     void reloadPathCache();
 

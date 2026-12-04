@@ -27,6 +27,7 @@
 #include <set>
 #include <string>
 #include <vector>
+#include <map>
 
 struct Config {
     // Used for sending the JSON data to Ruby as System::CONFIG
@@ -72,6 +73,8 @@ struct Config {
     int fixedFramerate;
     bool frameSkip;
     bool syncToRefreshrate;
+    bool renderThread;
+    bool shaderCache;
     
     std::vector<std::string> solidFonts;
     
@@ -92,6 +95,8 @@ struct Config {
     bool enableSettings;
     bool allowSymlinks;
     bool pathCache;
+    std::string pathCacheFile;
+    bool guideBlocksInput;
     
     std::string dataPathOrg;
     std::string dataPathApp;
@@ -134,6 +139,9 @@ struct Config {
     
     std::vector<std::string> rubyLoadpaths;
 
+    /* Environment variables set before Ruby starts, unless already set, such as the RUBY_GC_ ones. */
+    std::map<std::string, std::string> rubyEnvironment;
+
     /* Editor flags */
     struct {
         bool debug;
@@ -157,6 +165,7 @@ struct Config {
     // YJIT Options
     struct {
         bool enabled;
+        double frameBudget;
     } yjit;
 
     bool dumpAtlas;

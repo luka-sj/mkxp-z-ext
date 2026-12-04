@@ -22,6 +22,8 @@
 
 #include "util/disposable.h"
 
+#include <vector>
+
 class Bitmap;
 class CustomShader;
 struct Model3DPrivate;
@@ -94,6 +96,7 @@ public:
 	float getBBoxWidth() const;
 	float getBBoxHeight() const;
 	float getBBoxDepth() const;
+	void getBounds(float min[3], float max[3]) const;
 
 	/* Custom shader */
 	CustomShader *getShader() const;
@@ -106,7 +109,12 @@ public:
 	/* Draws the mesh into the bound framebuffer with a ready clip matrix,
 	 * testing and writing depth. */
 	void drawWorld(const float mvp[16], const float normalMat[16],
-	               const Vec4 &tone, const Vec4 &color, float opacity);
+	               const Vec4 &tone, const Vec4 &color, float opacity,
+	               unsigned int copiesVbo = 0, int copies = 1);
+
+	/* Fills `out` with the mesh transformed once per matrix pair, copies of one material adjacent. */
+	void instanceVertices(const float *modelMats, const float *normalMats,
+	                      int count, std::vector<float> &out);
 
 private:
 	void renderInto(TEXFBO &target, int width, int height);

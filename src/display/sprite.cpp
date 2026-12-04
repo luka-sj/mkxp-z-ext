@@ -30,6 +30,7 @@
 #include "util.h"
 #include "customshader.h"
 #include "model3d.h"
+#include "graphics.h"
 
 #include "gl-util.h"
 #include "quad.h"
@@ -195,6 +196,7 @@ struct SpritePrivate
 
     int depthMode;
     float depthBias;
+    float shaderScale;
     float worldMat[16];
 
     struct
@@ -203,6 +205,9 @@ struct SpritePrivate
         Model3D *model;
         float mat[16];
         float normal[16];
+        GLuint vbo;
+        int copies;
+        float bmin[3], bmax[3];
     } wmodel;
 
     EtcTemps tmp;
@@ -274,8 +279,13 @@ struct SpritePrivate
         wmesh.qArray = 0;
         depthMode = 0;
         depthBias = 0.0f;
+        shaderScale = 1.0f;
         wmodel.active = false;
         wmodel.model = 0;
+        wmodel.vbo = 0;
+        wmodel.copies = 1;
+        memset(wmodel.bmin, 0, sizeof(wmodel.bmin));
+        memset(wmodel.bmax, 0, sizeof(wmodel.bmax));
     }
 
     ~SpritePrivate()
@@ -285,6 +295,7 @@ struct SpritePrivate
 
         delete mesh.qArray;
         delete wmesh.qArray;
+        releaseModelCopies();
 
         bitmapDisposal();
     }
@@ -739,6 +750,54 @@ struct SpritePrivate
         wmesh.qArray->commit();
     }
 
+    bool outsideScene(float minX, float maxX, float minY, float maxY) const
+    {
+        const IntRect &r = sceneGeo.rect;
+        return maxX < r.x || minX > r.x + r.w || maxY < r.y || minY > r.y + r.h;
+    }
+
+    bool anchoredOutsideScene(const float *m) const
+    {
+        if (m[0] == 0.0f && m[5] == 0.0f && m[14] == 2.0f)
+            return true;
+
+        const float w = adjustedSrcRect.w, h = adjustedSrcRect.h;
+        const float xs[4] = { m[12], m[0] * w + m[12], m[4] * h + m[12], m[0] * w + m[4] * h + m[12] };
+        const float ys[4] = { m[13], m[1] * w + m[13], m[5] * h + m[13], m[1] * w + m[5] * h + m[13] };
+        return outsideScene(*std::min_element(xs, xs + 4), *std::max_element(xs, xs + 4),
+                            *std::min_element(ys, ys + 4), *std::max_element(ys, ys + 4));
+    }
+
+    bool modelOutsideScene(const float world[16]) const
+    {
+        float minX = 0, maxX = 0, minY = 0, maxY = 0;
+        for (int i = 0; i < 8; ++i)
+        {
+            const float x = (i & 1) ? wmodel.bmax[0] : wmodel.bmin[0];
+            const float y = (i & 2) ? wmodel.bmax[1] : wmodel.bmin[1];
+            const float z = (i & 4) ? wmodel.bmax[2] : wmodel.bmin[2];
+            const float w = world[3] * x + world[7] * y + world[11] * z + world[15];
+            if (w <= 0.0001f)
+                return false;
+
+            const float sx = (world[0] * x + world[4] * y + world[8] * z + world[12]) / w;
+            const float sy = (world[1] * x + world[5] * y + world[9] * z + world[13]) / w;
+            minX = i ? std::min(minX, sx) : sx;
+            maxX = i ? std::max(maxX, sx) : sx;
+            minY = i ? std::min(minY, sy) : sy;
+            maxY = i ? std::max(maxY, sy) : sy;
+        }
+        return outsideScene(minX, maxX, minY, maxY);
+    }
+
+    void releaseModelCopies()
+    {
+        if (wmodel.vbo)
+            gl.DeleteBuffers(1, &wmodel.vbo);
+        wmodel.vbo = 0;
+        wmodel.copies = 1;
+    }
+
     static void mulMat(float out[16], const float a[16], const float b[16])
     {
         for (int c = 0; c < 4; ++c)
@@ -767,12 +826,21 @@ struct SpritePrivate
             -1, -1, -1, 1
         };
 
+        static const float identity[16] = { 1, 0, 0, 0,  0, 1, 0, 0,  0, 0, 1, 0,  0, 0, 0, 1 };
+        const bool copied = wmodel.vbo != 0;
+
         float world[16], mvp[16];
-        mulMat(world, cam, wmodel.mat);
+        if (copied)
+            memcpy(world, cam, sizeof(world));
+        else
+            mulMat(world, cam, wmodel.mat);
+        if (modelOutsideScene(world))
+            return;
         mulMat(mvp, proj, world);
 
         glState.blendMode.pushSet(blendType);
-        wmodel.model->drawWorld(mvp, wmodel.normal, tone->norm, blend, opacity.norm);
+        wmodel.model->drawWorld(mvp, copied ? identity : wmodel.normal, tone->norm, blend, opacity.norm,
+                                wmodel.vbo, copied ? wmodel.copies : 1);
         glState.blendMode.pop();
     }
 
@@ -1604,15 +1672,42 @@ size_t Sprite::worldMeshSize() const
 
 DEF_ATTR_SIMPLE(Sprite, DepthMode, int, p->depthMode)
 DEF_ATTR_SIMPLE(Sprite, DepthBias, float, p->depthBias)
+DEF_ATTR_SIMPLE(Sprite, ShaderScale, float, p->shaderScale)
 
-void Sprite::setWorldModel(Model3D *model, const float modelMat[16], const float normalMat[16])
+void Sprite::setWorldModel(Model3D *model, const float *modelMats, const float *normalMats, int count)
 {
     guardDisposed();
 
     p->wmodel.model = model;
-    memcpy(p->wmodel.mat, modelMat, sizeof(p->wmodel.mat));
-    memcpy(p->wmodel.normal, normalMat, sizeof(p->wmodel.normal));
+    memcpy(p->wmodel.mat, modelMats, sizeof(p->wmodel.mat));
+    memcpy(p->wmodel.normal, normalMats, sizeof(p->wmodel.normal));
     p->wmodel.active = true;
+
+    if (count <= 1)
+    {
+        p->releaseModelCopies();
+        model->getBounds(p->wmodel.bmin, p->wmodel.bmax);
+        return;
+    }
+
+    std::vector<float> verts;
+    model->instanceVertices(modelMats, normalMats, count, verts);
+
+    for (int k = 0; k < 3; ++k)
+        p->wmodel.bmin[k] = p->wmodel.bmax[k] = verts.empty() ? 0.0f : verts[k];
+    for (size_t v = 0; v + 8 <= verts.size(); v += 8)
+        for (int k = 0; k < 3; ++k)
+        {
+            p->wmodel.bmin[k] = std::min(p->wmodel.bmin[k], verts[v + k]);
+            p->wmodel.bmax[k] = std::max(p->wmodel.bmax[k], verts[v + k]);
+        }
+
+    if (!p->wmodel.vbo)
+        gl.GenBuffers(1, &p->wmodel.vbo);
+    gl.BindBuffer(GL_ARRAY_BUFFER, p->wmodel.vbo);
+    gl.BufferData(GL_ARRAY_BUFFER, verts.size() * sizeof(float), verts.data(), GL_STATIC_DRAW);
+    gl.BindBuffer(GL_ARRAY_BUFFER, 0);
+    p->wmodel.copies = count;
 }
 
 void Sprite::clearWorldModel()
@@ -1621,6 +1716,7 @@ void Sprite::clearWorldModel()
 
     p->wmodel.active = false;
     p->wmodel.model = 0;
+    p->releaseModelCopies();
 }
 
 void Sprite::initDynAttribs()
@@ -1786,10 +1882,83 @@ void depthEnd(ShaderBase *shader, int mode)
 	gl.Disable(GL_DEPTH_TEST);
 }
 
+const size_t batchQuadLimit = 8192;
+
+const float identityMat[16] =
+{
+	1, 0, 0, 0,
+	0, 1, 0, 0,
+	0, 0, 1, 0,
+	0, 0, 0, 1
+};
+
+struct PendingBatch
+{
+	enum Kind { Empty, Flat };
+
+	Kind kind;
+	size_t quads;
+	BatchKey key;
+	QuadArray<Vertex> *flat;
+
+	PendingBatch() : kind(Empty), quads(0), flat(0) {}
+};
+
+PendingBatch pending;
+
+template<class V>
+void uploadAndDraw(QuadArray<V> &array, size_t quads)
+{
+	shState->ensureQuadIBO(quads);
+	VBO::bind(array.vbo);
+	VBO::uploadData(quads * 4 * sizeof(V), dataPtr(array.vertices), GL_DYNAMIC_DRAW);
+	VBO::unbind();
+	array.draw(0, quads);
+}
+
+void drawPending()
+{
+	if (pending.kind == PendingBatch::Flat)
+	{
+		bindRunState(pending.key, identityMat);
+		glState.blendMode.pushSet(pending.key.blend);
+		uploadAndDraw(*pending.flat, pending.quads);
+		glState.blendMode.pop();
+	}
+
+	pending.kind = PendingBatch::Empty;
+	pending.quads = 0;
+}
+
+void appendFlat(const BatchKey &key, const float *m, const Vertex *src)
+{
+	if (pending.kind != PendingBatch::Flat || !pending.key.matches(key) ||
+	    pending.quads >= batchQuadLimit)
+		drawPending();
+
+	if (!pending.flat)
+		pending.flat = new QuadArray<Vertex>;
+
+	pending.kind = PendingBatch::Flat;
+	pending.key = key;
+	pending.flat->resize(pending.quads + 1);
+
+	Vertex *dst = &pending.flat->vertices[pending.quads * 4];
+	for (int i = 0; i < 4; ++i)
+	{
+		const Vec2 &v = src[i].pos;
+		dst[i] = src[i];
+		dst[i].pos = Vec2(m[0] * v.x + m[4] * v.y + m[12], m[1] * v.x + m[5] * v.y + m[13]);
+	}
+
+	++pending.quads;
+}
+
 } // anonymous namespace
 
 void SpriteBatch::flush()
 {
+	drawPending();
 	run.valid = false;
 }
 
@@ -1837,6 +2006,8 @@ void Sprite::draw()
      * straight through (no position/origin/zoom/rotation). */
     const float *spriteMat;
     const float *worldMat = p->worldMatrix();
+    if (worldMat && !p->wmesh.active && p->anchoredOutsideScene(worldMat))
+        return;
     const int depthMode = worldMat ? p->depthMode : 0;
     if (worldMat)
         spriteMat = worldMat;
@@ -1870,6 +2041,65 @@ void Sprite::draw()
          * the one with higher alpha will be blended */
         const Vec4 *blend = (flashing && flashColor.w > p->color->norm.w) ?
         &flashColor : &p->color->norm;
+
+        auto drawOffscreen = [&](CustomSpriteShaderImpl *shader, unsigned depthUnit)
+        {
+            Graphics &graphics = shState->graphics();
+            const IntRect full = glState.viewport.get();
+            int divisor = (int) lroundf(1.0f / clamp(p->shaderScale, 0.125f, 1.0f));
+            divisor = clamp(divisor, 1, 8);
+            const int tw = (full.w + divisor - 1) / divisor;
+            const int th = (full.h + divisor - 1) / divisor;
+
+            int depthW = 0, depthH = 0;
+            TEX::ID depthTex(graphics.sceneDepthTexture(depthW, depthH));
+            Vec4 depthMap;
+            if (depthTex != TEX::ID(0) && depthW > 0 && depthH > 0)
+                depthMap = Vec4((float) divisor / depthW, (float) divisor / depthH,
+                                (0.5f - 0.5f * divisor) / depthW, (0.5f - 0.5f * divisor) / depthH);
+            shader->setSceneDepth(depthUnit, depthTex, depthMap);
+            shader->projMat.set(Vec2i(tw * divisor, th * divisor));
+
+            const FBO::ID screenFBO = FBO::boundFramebufferID;
+            TEXFBO &target = graphics.effectTarget(tw, th);
+            FBO::bind(target.fbo);
+            glState.viewport.pushSet(IntRect(0, 0, tw, th));
+            glState.scissorTest.pushSet(false);
+            glState.clearColor.pushSet(Vec4());
+            FBO::clear();
+            glState.clearColor.pop();
+
+            shader->bind();
+            glState.blend.pushSet(false);
+            p->bitmap->bindTex(*shader, false);
+            p->drawGeometry();
+            glState.blend.pop();
+
+            glState.scissorTest.pop();
+            glState.viewport.pop();
+            FBO::bind(screenFBO);
+
+            if (depthTex != TEX::ID(0))
+            {
+                gl.ActiveTexture(GL_TEXTURE0 + depthUnit);
+                gl.BindTexture(GL_TEXTURE_2D, 0);
+                gl.ActiveTexture(GL_TEXTURE0);
+            }
+
+            SimpleShader &simple = shState->shaders().simple;
+            simple.bind();
+            simple.applyViewportProj();
+            simple.setTexSize(Vec2i(tw, th));
+            simple.setTranslation(Vec2i());
+            TEX::bind(target.tex);
+
+            Quad &quad = shState->gpQuad();
+            quad.setTexPosRect(FloatRect(0, 0, tw, th), FloatRect(0, 0, tw * divisor, th * divisor));
+            quad.setColor(Vec4(1, 1, 1, 1));
+            glState.blendMode.pushSet(p->blendType);
+            quad.draw();
+            glState.blendMode.pop();
+        };
 
         auto drawCustomShader = [&](CustomShader *customShader)
         {
@@ -1910,6 +2140,15 @@ void Sprite::draw()
             shader->applyBitmaps(customShader->getBitmaps(), 1);
 
             base = shader;
+
+            if (!depthMode && (p->shaderScale < 1.0f || shader->usesSceneDepth()) &&
+                shState->graphics().isPingPongFramebufferActive())
+            {
+                drawOffscreen(shader, customShader->getBitmaps().size() + 1);
+                return;
+            }
+            if (shader->usesSceneDepth())
+                shader->setSceneDepth(0, TEX::ID(0), Vec4());
 
             glState.blendMode.pushSet(p->blendType);
             p->bitmap->bindTex(*base, false);
@@ -2006,6 +2245,13 @@ void Sprite::draw()
         key.bushIntercept = p->bushIntercept;
         key.bushOpacity   = p->bushOpacity.norm;
 
+        if (!worldMat)
+        {
+            appendFlat(key, spriteMat, p->quad.vert);
+            return;
+        }
+
+        drawPending();
         base = bindRunState(key, spriteMat);
 
         glState.blendMode.pushSet(p->blendType);
@@ -2148,7 +2394,9 @@ void Sprite::draw()
     }
 #endif
 
-    TEX::setSmooth(scalingMethod == Bilinear);
+    const bool smooth = scalingMethod == Bilinear;
+    if (smooth)
+        TEX::setSmooth(true);
 
     if (depthMode)
         depthBegin(base, depthMode);
@@ -2156,7 +2404,8 @@ void Sprite::draw()
     if (depthMode)
         depthEnd(base, depthMode);
 
-    TEX::setSmooth(false);
+    if (smooth)
+        TEX::setSmooth(false);
 
     glState.blendMode.pop();
 }

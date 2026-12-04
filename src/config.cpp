@@ -156,6 +156,8 @@ void Config::read(int argc, char *argv[]) {
         {"fixedFramerate", 0},
         {"frameSkip", false},
         {"syncToRefreshrate", false},
+        {"renderThread", false},
+        {"shaderCache", true},
         {"solidFonts", json::array({})},
         {"renderer", 0},
         {"subImageFix", false},
@@ -183,6 +185,8 @@ void Config::read(int argc, char *argv[]) {
         {"BGMTrackCount", 1},
         {"customScript", ""},
         {"pathCache", true},
+        {"pathCacheFile", ""},
+        {"guideBlocksInput", false},
         {"useScriptNames", true},
         {"preloadScript", json::array({})},
         {"postloadScript", json::array({})},
@@ -201,7 +205,9 @@ void Config::read(int argc, char *argv[]) {
         {"JITMaxCache", 100},
         {"JITMinCalls", 10000},
         {"YJITEnable", false},
+        {"YJITFrameBudget", 0.},
         {"dumpAtlas", false},
+        {"rubyEnvironment", json::object({})},
         {"bindingNames", json::object({
             {"a", "A"},
             {"b", "B"},
@@ -241,6 +247,7 @@ try { exp } catch (...) {}
     json::value baseConf = readConfFile(CONF_FILE);
     copyObject(optsJ, baseConf);
     copyObject(opts["bindingNames"], baseConf.as_object()["bindingNames"], "bindingNames .");
+    copyObject(opts["rubyEnvironment"], baseConf.as_object()["rubyEnvironment"], "rubyEnvironment .");
     
 #define SET_OPT_CUSTOMKEY(var, key, type) GUARD(var = opts[#key].as_##type();)
 #define SET_OPT(var, type) SET_OPT_CUSTOMKEY(var, var, type)
@@ -258,6 +265,7 @@ try { exp } catch (...) {}
     SET_OPT_CUSTOMKEY(jit.maxCache, JITMaxCache, integer);
     SET_OPT_CUSTOMKEY(jit.minCalls, JITMinCalls, integer);
     SET_OPT_CUSTOMKEY(yjit.enabled, YJITEnable, boolean);
+    SET_OPT_CUSTOMKEY(yjit.frameBudget, YJITFrameBudget, number);
     SET_OPT(rgssVersion, integer);
     SET_OPT(defScreenW, integer);
     SET_OPT(defScreenH, integer);
@@ -303,6 +311,8 @@ try { exp } catch (...) {}
     SET_OPT(fixedFramerate, integer);
     SET_OPT(frameSkip, boolean);
     SET_OPT(syncToRefreshrate, boolean);
+    SET_OPT(renderThread, boolean);
+    SET_OPT(shaderCache, boolean);
     fillStringVec(opts["solidFonts"], solidFonts);
     for (std::string & solidFont : solidFonts)
         std::transform(solidFont.begin(), solidFont.end(), solidFont.begin(),
@@ -322,6 +332,8 @@ try { exp } catch (...) {}
     SET_OPT_CUSTOMKEY(SE.sourceCount, SESourceCount, integer);
     SET_OPT_CUSTOMKEY(BGM.trackCount, BGMTrackCount, integer);
     SET_STRINGOPT(customScript, customScript);
+    SET_STRINGOPT(pathCacheFile, pathCacheFile);
+    SET_OPT(guideBlocksInput, boolean);
     SET_OPT(useScriptNames, boolean);
     SET_OPT(dumpAtlas, boolean);
     
@@ -340,6 +352,16 @@ try { exp } catch (...) {}
     SET_OPT(fontHeightReporting, integer);
     SET_OPT(fontOutlineCrop, boolean);
     fillStringVec(opts["rubyLoadpath"], rubyLoadpaths);
+
+    rubyEnvironment.clear();
+    for (auto &it : opts["rubyEnvironment"].as_object()) {
+        if (it.second.is_string())
+            rubyEnvironment[it.first] = it.second.as_string();
+        else if (it.second.is_number()) {
+            double value = it.second.as_number();
+            rubyEnvironment[it.first] = value == (long long) value ? std::to_string((long long) value) : std::to_string(value);
+        }
+    }
     
     auto &bnames = opts["bindingNames"].as_object();
     

@@ -27,6 +27,7 @@
 #include "util/util.h"
 #include "display/gl/gl-fun.h"
 #include "display/gl/glstate.h"
+#include "display/gl/programstore.h"
 #include "display/bitmap.h"
 #include <string>
 #include <cstring>
@@ -72,6 +73,7 @@ namespace {
 }
 
 #define ADOPT_CACHED_PROGRAM(cached_) do { \
+	forgetUniforms(program); \
 	gl.DeleteProgram(program); \
 	gl.DeleteShader(vertShader); \
 	gl.DeleteShader(fragShader); \
@@ -242,6 +244,15 @@ CustomShaderImpl::CustomShaderImpl(const char *fragContents, int fragSize,
 		return;
 	}
 
+	if (ProgramStore::load(program, vertSrc, fragSrc))
+	{
+		insertCachedProgram(vertSrc, fragSrc, program);
+		ownsProgram = false;
+		ShaderBase::init();
+		u_time = gl.GetUniformLocation(program, "time");
+		return;
+	}
+
 	// Cache miss — compile + link on our own handles.
 	const GLchar *vertSources[1] = { vertSrc.c_str() };
 	GLint vertLengths[1] = { (GLint)vertSrc.size() };
@@ -300,6 +311,7 @@ CustomShaderImpl::CustomShaderImpl(const char *fragContents, int fragSize,
 		                fragName, log.c_str());
 	}
 
+	ProgramStore::save(program, vertSrc, fragSrc);
 	insertCachedProgram(vertSrc, fragSrc, program);
 	ownsProgram = false;
 
@@ -318,7 +330,7 @@ void CustomShaderImpl::applyUniforms(const UniformMap &uniforms)
 {
 	for (UniformMap::const_iterator it = uniforms.begin(); it != uniforms.end(); ++it)
 	{
-		GLint loc = gl.GetUniformLocation(program, it->first.c_str());
+		GLint loc = uniformLocation(program, it->first);
 		if (loc < 0)
 			continue;
 
@@ -356,13 +368,13 @@ void CustomShaderImpl::applyBitmaps(const BitmapMap &bitmaps, int startUnit)
 		if (!bitmap || bitmap->isDisposed())
 			continue;
 
-		GLint loc = gl.GetUniformLocation(program, it->first.c_str());
+		GLint loc = uniformLocation(program, it->first);
 		if (loc < 0)
 			continue;
 
 		// Also set the size inverse uniform if it exists (name + "SizeInv")
 		std::string sizeInvName = it->first + "SizeInv";
-		GLint sizeInvLoc = gl.GetUniformLocation(program, sizeInvName.c_str());
+		GLint sizeInvLoc = uniformLocation(program, sizeInvName);
 
 		TEX::ID tex = bitmap->getGLTypes().tex;
 		setTexUniform(loc, unit, tex);
@@ -538,6 +550,15 @@ CustomSpriteShaderImpl::CustomSpriteShaderImpl(const char *fragContents, int fra
 		}
 	}
 
+	const std::string &storedSrc = wrappedSrc.empty() ? fallbackSrc : wrappedSrc;
+	if (ProgramStore::load(program, vertSrc, storedSrc))
+	{
+		insertCachedProgram(vertSrc, storedSrc, program);
+		ownsProgram = false;
+		finishUniformLookups();
+		return;
+	}
+
 	// Cache miss — compile + link on our own handles.
 	const GLchar *vertSources[1] = { vertSrc.c_str() };
 	GLint vertLengths[1] = { (GLint)vertSrc.size() };
@@ -609,6 +630,14 @@ CustomSpriteShaderImpl::CustomSpriteShaderImpl(const char *fragContents, int fra
 			return;
 		}
 
+		if (!wrappedSrc.empty() && ProgramStore::load(program, vertSrc, fallbackSrc))
+		{
+			insertCachedProgram(vertSrc, fallbackSrc, program);
+			ownsProgram = false;
+			finishUniformLookups();
+			return;
+		}
+
 		const GLchar *fragSources[1] = { fallbackSrc.c_str() };
 		GLint fragLengths[1] = { (GLint)fallbackSrc.size() };
 
@@ -648,6 +677,7 @@ CustomSpriteShaderImpl::CustomSpriteShaderImpl(const char *fragContents, int fra
 		                fragName, log.c_str());
 	}
 
+	ProgramStore::save(program, vertSrc, compiledFragSrc);
 	insertCachedProgram(vertSrc, compiledFragSrc, program);
 	ownsProgram = false;
 
@@ -676,6 +706,9 @@ void CustomSpriteShaderImpl::finishUniformLookups()
 	u_stdOpacity = gl.GetUniformLocation(program, "opacity");
 	u_stdTone = gl.GetUniformLocation(program, "tone");
 	u_stdColor = gl.GetUniformLocation(program, "color");
+
+	u_sceneDepth = gl.GetUniformLocation(program, "sceneDepth");
+	u_sceneDepthMap = gl.GetUniformLocation(program, "sceneDepthMap");
 }
 
 void CustomSpriteShaderImpl::setSpriteMat(const float value[16])
@@ -750,11 +783,19 @@ void CustomSpriteShaderImpl::setStdColor(const Vec4 &value)
 		gl.Uniform4f(u_stdColor, value.x, value.y, value.z, value.w);
 }
 
+void CustomSpriteShaderImpl::setSceneDepth(unsigned unit, TEX::ID tex, const Vec4 &map)
+{
+	if (u_sceneDepth >= 0 && tex != TEX::ID(0))
+		setTexUniform(u_sceneDepth, unit, tex);
+	if (u_sceneDepthMap >= 0)
+		gl.Uniform4f(u_sceneDepthMap, map.x, map.y, map.z, map.w);
+}
+
 void CustomSpriteShaderImpl::applyUniforms(const UniformMap &uniforms)
 {
 	for (UniformMap::const_iterator it = uniforms.begin(); it != uniforms.end(); ++it)
 	{
-		GLint loc = gl.GetUniformLocation(program, it->first.c_str());
+		GLint loc = uniformLocation(program, it->first);
 		if (loc < 0)
 			continue;
 
@@ -792,13 +833,13 @@ void CustomSpriteShaderImpl::applyBitmaps(const BitmapMap &bitmaps, int startUni
 		if (!bitmap || bitmap->isDisposed())
 			continue;
 
-		GLint loc = gl.GetUniformLocation(program, it->first.c_str());
+		GLint loc = uniformLocation(program, it->first);
 		if (loc < 0)
 			continue;
 
 		// Also set the size inverse uniform if it exists (name + "SizeInv")
 		std::string sizeInvName = it->first + "SizeInv";
-		GLint sizeInvLoc = gl.GetUniformLocation(program, sizeInvName.c_str());
+		GLint sizeInvLoc = uniformLocation(program, sizeInvName);
 
 		TEX::ID tex = bitmap->getGLTypes().tex;
 		setTexUniform(loc, unit, tex);

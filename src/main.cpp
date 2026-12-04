@@ -40,11 +40,13 @@
 
 #include "binding.h"
 #include "sharedstate.h"
+#include "programstore.h"
 #include "eventthread.h"
 #include "util/debugwriter.h"
 #include "util/exception.h"
 #include "display/gl/gl-debug.h"
 #include "display/gl/gl-fun.h"
+#include "display/gl/gl-thread.h"
 
 #include "filesystem/filesystem.h"
 
@@ -137,6 +139,9 @@ int rgssThreadFun(void *userdata) {
   SDL_GL_MakeCurrent(threadData->window, threadData->glContext);
 #endif
 
+  if (threadData->config.renderThread)
+    GLThread::start(threadData->window, threadData->glContext);
+
   /* Setup AL context */
   static const ALCint attrs[] = {
     /* HRTF is explicitly disabled here because it results in poor-quality audio
@@ -154,15 +159,19 @@ int rgssThreadFun(void *userdata) {
   ALCcontext *alcCtx = alcCreateContext(threadData->alcDev, attrs);
 
   if (!alcCtx) {
+    GLThread::stop();
     rgssThreadError(threadData, "Error creating OpenAL context");
     return 0;
   }
 
   alcMakeContextCurrent(alcCtx);
 
+  ProgramStore::configure(threadData->config.customDataPath, threadData->config.shaderCache);
+
   try {
     SharedState::initInstance(threadData);
   } catch (const Exception &exc) {
+    GLThread::stop();
     rgssThreadError(threadData, exc.msg);
     alcDestroyContext(alcCtx);
 
@@ -176,6 +185,7 @@ int rgssThreadFun(void *userdata) {
   threadData->ethread->requestTerminate();
 
   SharedState::finiInstance();
+  GLThread::stop();
 
   alcDestroyContext(alcCtx);
 
@@ -281,6 +291,9 @@ int main(int argc, char *argv[]) {
     /* now we load the config */
     Config conf;
     conf.read(argc, argv);
+    for (auto &it : conf.rubyEnvironment)
+      if (!getenv(it.first.c_str()))
+        mkxp_setenv(it.first.c_str(), it.second.c_str());
     if (conf.windowTitle.empty())
       conf.windowTitle = conf.game.title;
 
@@ -804,8 +817,10 @@ static SDL_GLContext initGL(SDL_Window *win, Config &conf,
     gl.BlitFramebuffer = 0;
 
   gl.ClearColor(0, 0, 0, 1);
-  gl.Clear(GL_COLOR_BUFFER_BIT);
-  SDL_GL_SwapWindow(win);
+  if (!getenv("MKXPZ_HANDOFF_FILE")) {
+    gl.Clear(GL_COLOR_BUFFER_BIT);
+    SDL_GL_SwapWindow(win);
+  }
 
   printGLInfo();
 
