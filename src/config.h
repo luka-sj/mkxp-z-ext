@@ -165,6 +165,7 @@ struct Config {
     // YJIT Options
     struct {
         bool enabled;
+        double frameBudget;
     } yjit;
 
     bool dumpAtlas;

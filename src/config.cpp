@@ -205,6 +205,7 @@ void Config::read(int argc, char *argv[]) {
         {"JITMaxCache", 100},
         {"JITMinCalls", 10000},
         {"YJITEnable", false},
+        {"YJITFrameBudget", 0.},
         {"dumpAtlas", false},
         {"rubyEnvironment", json::object({})},
         {"bindingNames", json::object({
@@ -264,6 +265,7 @@ try { exp } catch (...) {}
     SET_OPT_CUSTOMKEY(jit.maxCache, JITMaxCache, integer);
     SET_OPT_CUSTOMKEY(jit.minCalls, JITMinCalls, integer);
     SET_OPT_CUSTOMKEY(yjit.enabled, YJITEnable, boolean);
+    SET_OPT_CUSTOMKEY(yjit.frameBudget, YJITFrameBudget, number);
     SET_OPT(rgssVersion, integer);
     SET_OPT(defScreenW, integer);
     SET_OPT(defScreenH, integer);

@@ -539,6 +539,15 @@
     //
     // "YJITEnable": false,
 
+    // Milliseconds YJIT may spend compiling in each frame,
+    // counted from the end of Graphics.update. Code it has no
+    // time left for runs in the interpreter and is compiled in
+    // a later frame. Needs the engine's patched Ruby on Linux.
+    // 0 lets it compile whenever code gets hot.
+    // (default: 0)
+    //
+    // "YJITFrameBudget": 0,
+
     // SoundFont to use for midi playback (via fluidsynth)
     // (default: none)
     //
