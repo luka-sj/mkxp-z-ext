@@ -186,6 +186,7 @@ void Config::read(int argc, char *argv[]) {
         {"customScript", ""},
         {"pathCache", true},
         {"pathCacheFile", ""},
+        {"guideBlocksInput", false},
         {"useScriptNames", true},
         {"preloadScript", json::array({})},
         {"postloadScript", json::array({})},
@@ -330,6 +331,7 @@ try { exp } catch (...) {}
     SET_OPT_CUSTOMKEY(BGM.trackCount, BGMTrackCount, integer);
     SET_STRINGOPT(customScript, customScript);
     SET_STRINGOPT(pathCacheFile, pathCacheFile);
+    SET_OPT(guideBlocksInput, boolean);
     SET_OPT(useScriptNames, boolean);
     SET_OPT(dumpAtlas, boolean);
     

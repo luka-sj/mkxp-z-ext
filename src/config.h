@@ -96,6 +96,7 @@ struct Config {
     bool allowSymlinks;
     bool pathCache;
     std::string pathCacheFile;
+    bool guideBlocksInput;
     
     std::string dataPathOrg;
     std::string dataPathApp;

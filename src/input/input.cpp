@@ -876,6 +876,18 @@ struct InputPrivate
         return b;
     }
     
+    // While the guide button is held, the game sees no buttons, keys or axes at all.
+    void blockAll()
+    {
+        memset(axisStateArray, 0, sizeof(axisStateArray));
+        repeating = Input::None;
+        rawRepeating = -1;
+        buttonRepeating = -1;
+        dir4Data.active = 0;
+        dir4Data.previous = Input::None;
+        dir8Data.active = 0;
+    }
+    
     void swapBuffers()
     {
         ButtonState *tmp = states;
@@ -1210,6 +1222,14 @@ void Input::update()
     
     p->swapBuffers();
     p->clearBuffer();
+    
+    if (shState->config().guideBlocksInput &&
+        shState->eThread().controllerState.buttons[SDL_CONTROLLER_BUTTON_GUIDE])
+    {
+        p->blockAll();
+        p->last_update = shState->runTime();
+        return;
+    }
     
     ButtonCode repeatCand = None;
     
