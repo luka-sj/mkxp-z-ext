@@ -81,6 +81,7 @@ struct Config {
     bool subImageFix;
     bool enableBlitting;
     int maxTextureSize;
+    int texturePoolMB;
     
     struct {
         bool active;
