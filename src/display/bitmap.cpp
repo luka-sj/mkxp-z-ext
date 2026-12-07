@@ -4295,10 +4295,11 @@ void Bitmap::releaseResources()
         delete p->selfHires;
     }
 
-    if (p->megaSurface)
-        SDL_FreeSurface(p->megaSurface);
     if (p->surface)
         SDL_FreeSurface(p->surface);
+
+    if (p->megaSurface)
+        SDL_FreeSurface(p->megaSurface);
     else if (p->animation.enabled) {
         p->animation.enabled = false;
         p->animation.playing = false;
