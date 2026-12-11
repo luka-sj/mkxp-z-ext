@@ -59,8 +59,9 @@ static float fwrap(float value, float range)
     return res < 0 ? res + range : res;
 }
 
-/* Inset a tex rect half a texel per side so edge interpolation at
- * fractional sprite positions cannot sample the neighboring sheet frame. */
+/* Keeps nearest sampling inside the frame at fractional positions without squeezing a pixel-aligned sprite. */
+static const float spriteTexInset = 1.0f / 16.0f;
+
 static FloatRect texelInset(const FloatRect &rect, float tx, float ty)
 {
     float ix = std::min(tx, rect.w / 2.0f);
@@ -520,13 +521,13 @@ struct SpritePrivate
                                 rect.w * bmSizeHires.x / bmSize.x,
                                 rect.h * bmSizeHires.y / bmSize.y);
             rectHires = texelInset(rectHires,
-                                   0.5f * bmSizeHires.x / bmSize.x,
-                                   0.5f * bmSizeHires.y / bmSize.y);
+                                   spriteTexInset * bmSizeHires.x / bmSize.x,
+                                   spriteTexInset * bmSizeHires.y / bmSize.y);
             quad.setTexRect(mirrored ? rectHires.hFlipped() : rectHires);
         }
         else
         {
-            FloatRect texRect = texelInset(rect, 0.5f, 0.5f);
+            FloatRect texRect = texelInset(rect, spriteTexInset, spriteTexInset);
             quad.setTexRect(mirrored ? texRect.hFlipped() : texRect);
         }
         
