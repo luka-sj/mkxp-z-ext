@@ -20,13 +20,11 @@
 #ifndef SPRITEBATCH_H
 #define SPRITEBATCH_H
 
-/* Skips GL state that a run of similar sprites has already established.
- * Nothing is deferred, so draw order is unchanged. Implementation in
- * sprite.cpp. */
+/* Collects runs of sprites that share their draw state and draws each run in one call, in order.
+ * Implementation in sprite.cpp. */
 namespace SpriteBatch
 {
-	/* Drops the assumption that the last run's state is still bound. Must be
-	 * called before anything that draws by another route. */
+	/* Draws the collected run. Must be called before anything that draws by another route. */
 	void flush();
 }
 

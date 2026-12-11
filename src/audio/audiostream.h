@@ -83,6 +83,9 @@ struct AudioStream
 	ALStream stream;
 	SDL_mutex *streamMut;
 
+	SDL_mutex *fadeWakeMut;
+	SDL_cond *fadeWakeCond;
+
 	/* Fade out */
 	struct
 	{
@@ -152,6 +155,9 @@ private:
 
 	void fadeOutThread();
 	void fadeInThread();
+
+	void wakeFades();
+	void fadeIdle(const AtomicFlag &fini, const AtomicFlag &term);
 };
 
 #endif // AUDIOSTREAM_H

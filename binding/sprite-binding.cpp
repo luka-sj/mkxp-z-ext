@@ -460,6 +460,7 @@ RB_METHOD_GUARD_END
 
 DEF_PROP_I(Sprite, DepthMode)
 DEF_PROP_F(Sprite, DepthBias)
+DEF_PROP_F(Sprite, ShaderScale)
 
 RB_METHOD_GUARD(spriteWorldModelSet) {
     Sprite *s = getPrivateData<Sprite>(self);
@@ -468,16 +469,18 @@ RB_METHOD_GUARD(spriteWorldModelSet) {
     rb_get_args(argc, argv, "ooo", &modelObj, &matrix, &normal RB_ARG_END);
 
     size_t bytes = 16 * sizeof(float);
-    if (!RB_TYPE_P(matrix, RUBY_T_STRING) || (size_t) RSTRING_LEN(matrix) != bytes ||
-        !RB_TYPE_P(normal, RUBY_T_STRING) || (size_t) RSTRING_LEN(normal) != bytes)
-        rb_raise(rb_eArgError, "Expected two packed Strings of 16 floats");
+    if (!RB_TYPE_P(matrix, RUBY_T_STRING) || !RB_TYPE_P(normal, RUBY_T_STRING) ||
+        RSTRING_LEN(matrix) == 0 || (size_t) RSTRING_LEN(matrix) % bytes != 0 ||
+        RSTRING_LEN(normal) != RSTRING_LEN(matrix))
+        rb_raise(rb_eArgError, "Expected two packed Strings of 16 floats per copy");
 
     Model3D *model = getPrivateDataCheck<Model3D>(modelObj, Model3DType);
-    float mat[16], norm[16];
-    memcpy(mat, RSTRING_PTR(matrix), bytes);
-    memcpy(norm, RSTRING_PTR(normal), bytes);
+    size_t count = (size_t) RSTRING_LEN(matrix) / bytes;
+    std::vector<float> mats(count * 16), norms(count * 16);
+    memcpy(mats.data(), RSTRING_PTR(matrix), count * bytes);
+    memcpy(norms.data(), RSTRING_PTR(normal), count * bytes);
 
-    GFX_GUARD_EXC(s->setWorldModel(model, mat, norm);)
+    GFX_GUARD_EXC(s->setWorldModel(model, mats.data(), norms.data(), (int) count);)
     rb_iv_set(self, "@world_model", modelObj);
 
     return Qnil;
@@ -576,6 +579,7 @@ void spriteBindingInit() {
     _rb_define_method(klass, "world_mesh_size", spriteWorldMeshSize);
     INIT_PROP_BIND(Sprite, DepthMode, "depth_mode");
     INIT_PROP_BIND(Sprite, DepthBias, "depth_bias");
+    INIT_PROP_BIND(Sprite, ShaderScale, "shader_scale");
     _rb_define_method(klass, "world_model_set", spriteWorldModelSet);
     _rb_define_method(klass, "world_model_clear", spriteWorldModelClear);
 }

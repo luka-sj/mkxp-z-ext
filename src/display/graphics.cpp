@@ -33,6 +33,7 @@
 #include "eventthread.h"
 #include "filesystem.h"
 #include "gl-fun.h"
+#include "gl-thread.h"
 #include "gl-util.h"
 #include "glstate.h"
 #include "intrulist.h"
@@ -471,18 +472,30 @@ struct PingPong {
     int screenW, screenH;
     
     GLuint depthRbo;
+    TEX::ID depthTex;
 
     PingPong(int screenW, int screenH)
     : srcInd(0), dstInd(1), screenW(screenW), screenH(screenH), depthRbo(0) {
-        gl.GenRenderbuffers(1, &depthRbo);
+        if (gl.depth_texture) {
+            depthTex = TEX::gen();
+            TEX::bind(depthTex);
+            TEX::setRepeat(false);
+            TEX::setSmooth(false);
+        } else {
+            gl.GenRenderbuffers(1, &depthRbo);
+        }
         allocDepth();
 
         for (int i = 0; i < 2; ++i) {
             TEXFBO::init(rt[i]);
             TEXFBO::allocEmpty(rt[i], screenW, screenH);
             TEXFBO::linkFBO(rt[i]);
-            gl.FramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT,
-                                       GL_RENDERBUFFER, depthRbo);
+            if (depthTex != TEX::ID(0))
+                gl.FramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT,
+                                        GL_TEXTURE_2D, depthTex.gl, 0);
+            else
+                gl.FramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT,
+                                           GL_RENDERBUFFER, depthRbo);
             gl.ClearColor(0, 0, 0, 1);
             FBO::clear();
         }
@@ -492,10 +505,20 @@ struct PingPong {
         for (int i = 0; i < 2; ++i)
             TEXFBO::fini(rt[i]);
 
-        gl.DeleteRenderbuffers(1, &depthRbo);
+        if (depthTex != TEX::ID(0))
+            TEX::del(depthTex);
+        else
+            gl.DeleteRenderbuffers(1, &depthRbo);
     }
 
     void allocDepth() {
+        if (depthTex != TEX::ID(0)) {
+            TEX::bind(depthTex);
+            gl.TexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, screenW, screenH, 0,
+                          GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, 0);
+            return;
+        }
+
         gl.BindRenderbuffer(GL_RENDERBUFFER, depthRbo);
         gl.RenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, screenW, screenH);
         gl.BindRenderbuffer(GL_RENDERBUFFER, 0);
@@ -1016,6 +1039,26 @@ private:
 
 std::function<void ()> mkxp_angle_direct3d_resize_callback = nullptr;
 
+// A launcher still drawing the screen deletes this file once it has let go of it.
+static void waitForHandoff() {
+    static bool done = false;
+    if (done)
+        return;
+    done = true;
+
+    const char *path = getenv("MKXPZ_HANDOFF_FILE");
+    if (!path || !*path)
+        return;
+
+    FILE *file = fopen(path, "w");
+    if (!file)
+        return;
+    fclose(file);
+
+    for (int i = 0; i < 600 && access(path, F_OK) == 0; ++i)
+        SDL_Delay(5);
+}
+
 struct GraphicsPrivate {
     /* Screen resolution, ie. the resolution at which
      * RGSS renders at (settable with Graphics.resize_screen).
@@ -1071,6 +1114,7 @@ struct GraphicsPrivate {
     
     Vec2i integerScaleFactor;
     TEXFBO integerScaleBuffer;
+    TEXFBO effectTarget;
     bool integerScaleActive;
     bool integerLastMileScaling;
     
@@ -1125,6 +1169,8 @@ struct GraphicsPrivate {
     ~GraphicsPrivate() {
         TEXFBO::fini(frozenScene);
         TEXFBO::fini(integerScaleBuffer);
+        if (effectTarget.fbo != FBO::ID(0))
+            TEXFBO::fini(effectTarget);
         SDL_DestroyMutex(avgFPSLock);
         SDL_DestroyMutex(glResourceLock);
     }
@@ -1255,6 +1301,7 @@ struct GraphicsPrivate {
 private:
     template <typename... Args> void swapGLBufferImpl(const Vec2i &screenSize, TEXFBO &source, int scaleIsSpecial, Args... args) {
         fpsLimiter.delay();
+        waitForHandoff();
 
         GLMeta::blitBeginScreen(screenSize, scaleIsSpecial);
         GLMeta::blitSource(source, scaleIsSpecial);
@@ -1266,7 +1313,7 @@ private:
             };
             FBO::clear();
             metaBlitBufferFlippedScaled(args...);
-            SDL_GL_SwapWindow(threadData->window);
+            GLThread::swap(threadData->window);
             mkxp_angle_direct3d_resize_callback = nullptr;
         }
 
@@ -1375,9 +1422,15 @@ public:
         /* Releasing the GL context before sleeping and making it
          * current again on wakeup seems to avoid the context loss
          * when the app moves into the background on Android */
-        SDL_GL_MakeCurrent(threadData->window, 0);
-        threadData->syncPoint.waitMainSync();
-        SDL_GL_MakeCurrent(threadData->window, glCtx);
+        if (GLThread::active()) {
+            GLThread::releaseContext();
+            threadData->syncPoint.waitMainSync();
+            GLThread::acquireContext();
+        } else {
+            SDL_GL_MakeCurrent(threadData->window, 0);
+            threadData->syncPoint.waitMainSync();
+            SDL_GL_MakeCurrent(threadData->window, glCtx);
+        }
         
         fpsLimiter.resetFrameAdjust();
     }
@@ -1397,7 +1450,8 @@ public:
         if (!(force || multithreadedMode)) return;
         
         SDL_LockMutex(glResourceLock);
-        SDL_GL_MakeCurrent(threadData->window, threadData->glContext);
+        if (!GLThread::active())
+            SDL_GL_MakeCurrent(threadData->window, threadData->glContext);
     }
     
     void releaseLock(bool force = false) {
@@ -1712,6 +1766,25 @@ int Graphics::widthHires() const { return p->scRes.x; }
 
 int Graphics::heightHires() const { return p->scRes.y; }
 
+unsigned int Graphics::sceneDepthTexture(int &width, int &height) const {
+    PingPong &pp = p->screen.getPP();
+    width = pp.screenW;
+    height = pp.screenH;
+    return pp.depthTex.gl;
+}
+
+TEXFBO &Graphics::effectTarget(int width, int height) {
+    TEXFBO &target = p->effectTarget;
+    if (target.fbo == FBO::ID(0))
+        TEXFBO::init(target);
+
+    if (target.width != width || target.height != height) {
+        TEXFBO::allocEmpty(target, width, height);
+        TEXFBO::linkFBO(target);
+    }
+    return target;
+}
+
 bool Graphics::isPingPongFramebufferActive() const {
     return p->screen.getPP().frontBuffer().fbo == FBO::boundFramebufferID || p->screen.getPP().backBuffer().fbo == FBO::boundFramebufferID;
 }
@@ -2022,9 +2095,10 @@ void Graphics::repaintWait(const AtomicFlag &exitCond, bool checkReset) {
 
     int scaleIsSpecial = GLMeta::blitScaleIsSpecial(p->integerScaleBuffer, false, IntRect(0, 0, p->scSize.x, p->scSize.y), lastFrame, IntRect(0, 0, p->scRes.x, p->scRes.y));
 
+    waitForHandoff();
     GLMeta::blitBeginScreen(p->winSize, scaleIsSpecial);
     GLMeta::blitSource(lastFrame, scaleIsSpecial);
-    
+
     while (!exitCond) {
         shState->checkShutdown();
         
@@ -2033,7 +2107,7 @@ void Graphics::repaintWait(const AtomicFlag &exitCond, bool checkReset) {
         
         FBO::clear();
         p->metaBlitBufferFlippedScaled(scaleIsSpecial);
-        SDL_GL_SwapWindow(p->threadData->window);
+        GLThread::swap(p->threadData->window);
         p->fpsLimiter.delay();
         
         p->threadData->ethread->notifyFrame();

@@ -19,6 +19,8 @@ diff_files =
     sdl2-sane-std.patch,
     sdl2-sse3.patch,
     sdl2-static-angle.patch,
+    sdl2-mali-fbdev.patch,
+    sdl2-buttons-only-gamepad.patch,
     end-of-diff-files.patch
 
 [provide]

@@ -185,6 +185,20 @@ void initGLFunctions()
         GL_DEBUG_KHR_FUN;
     }
     
+    /* Program binary entrypoints */
+    if ((gles && glMajor >= 3) || HAVE_EXT(ARB_get_program_binary))
+    {
+#undef EXT_SUFFIX
+#define EXT_SUFFIX ""
+        GL_PROGRAM_BINARY_FUN;
+    }
+    else if (gles && HAVE_EXT(OES_get_program_binary))
+    {
+#undef EXT_SUFFIX
+#define EXT_SUFFIX "OES"
+        GL_PROGRAM_BINARY_FUN;
+    }
+    
     if (HAVE_EXT(GREMEDY_string_marker))
     {
 #undef EXT_SUFFIX
@@ -198,4 +212,7 @@ void initGLFunctions()
     
     if (!gles || glMajor >= 3 || HAVE_EXT(OES_texture_npot))
         gl.npot_repeat = true;
+
+    if (!gles || glMajor >= 3)
+        gl.depth_texture = true;
 }

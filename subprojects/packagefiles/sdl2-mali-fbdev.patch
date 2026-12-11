@@ -1,0 +1,505 @@
+# Adds a video driver for Mali GPUs that draw straight to the framebuffer, as on Allwinner H700 handhelds.
+
+diff --git a/include/SDL_config.h.cmake b/include/SDL_config.h.cmake
+index 04025f5..76fb302 100644
+--- a/include/SDL_config.h.cmake
++++ b/include/SDL_config.h.cmake
+@@ -418,6 +418,7 @@
+ #cmakedefine SDL_VIDEO_DRIVER_RPI @SDL_VIDEO_DRIVER_RPI@
+ #cmakedefine SDL_VIDEO_DRIVER_VIVANTE @SDL_VIDEO_DRIVER_VIVANTE@
+ #cmakedefine SDL_VIDEO_DRIVER_VIVANTE_VDK @SDL_VIDEO_DRIVER_VIVANTE_VDK@
++#cmakedefine SDL_VIDEO_DRIVER_MALI @SDL_VIDEO_DRIVER_MALI@
+ #cmakedefine SDL_VIDEO_DRIVER_OS2 @SDL_VIDEO_DRIVER_OS2@
+ #cmakedefine SDL_VIDEO_DRIVER_QNX @SDL_VIDEO_DRIVER_QNX@
+ #cmakedefine SDL_VIDEO_DRIVER_RISCOS @SDL_VIDEO_DRIVER_RISCOS@
+diff --git a/meson.build b/meson.build
+index b48a13c..400dba4 100644
+--- a/meson.build
++++ b/meson.build
+@@ -113,6 +113,7 @@ opt_video_opengl = get_option('use_video_opengl')
+ opt_video_openglesv2 = get_option('use_video_openglesv2')
+ opt_video_vulkan = get_option('use_video_vulkan')
+ opt_video_offscreen = get_option('use_video_offscreen')
++opt_video_mali = get_option('use_video_mali')
+ 
+ if opt_video.disabled()
+     opt_video_kmsdrm = opt_video
+@@ -122,6 +123,7 @@ if opt_video.disabled()
+     opt_video_openglesv2 = opt_video
+     opt_video_vulkan = opt_video
+     opt_video_offscreen = opt_video
++    opt_video_mali = opt_video
+     opt_render = opt_video
+ endif
+ 
+@@ -1046,6 +1048,10 @@ if libdrm_dep.found() and extra_deps.contains(libdrm_dep)
+     sys_video_driver += 'kmsdrm'
+ endif
+ 
++if not opt_video_mali.disabled() and platform_is_linux_desktop and extra_deps.contains(egl_dep)
++    sys_video_driver += 'mali'
++endif
++
+ if x11_dep.found() and extra_deps.contains(x11_dep)
+     sys_video_driver += 'x11'
+     if extra_deps.contains(glx_dep)
+diff --git a/meson_options.txt b/meson_options.txt
+index 1676d84..d3b9656 100644
+--- a/meson_options.txt
++++ b/meson_options.txt
+@@ -206,6 +206,13 @@ option(
+     description : 'Enable Vulkan support'
+ )
+ 
++option(
++    'use_video_mali',
++    type : 'feature',
++    value : 'disabled',
++    description : 'Enable the Mali fbdev video driver'
++)
++
+ option(
+     'use_video_offscreen',
+     type : 'feature',
+diff --git a/src/video/SDL_sysvideo.h b/src/video/SDL_sysvideo.h
+index d7a42cc..3f62572 100644
+--- a/src/video/SDL_sysvideo.h
++++ b/src/video/SDL_sysvideo.h
+@@ -476,6 +476,7 @@ extern VideoBootStrap DUMMY_evdev_bootstrap;
+ extern VideoBootStrap Wayland_bootstrap;
+ extern VideoBootStrap NACL_bootstrap;
+ extern VideoBootStrap VIVANTE_bootstrap;
++extern VideoBootStrap MALI_bootstrap;
+ extern VideoBootStrap Emscripten_bootstrap;
+ extern VideoBootStrap QNX_bootstrap;
+ extern VideoBootStrap OFFSCREEN_bootstrap;
+diff --git a/src/video/SDL_video.c b/src/video/SDL_video.c
+index 84dfcc1..ad04931 100644
+--- a/src/video/SDL_video.c
++++ b/src/video/SDL_video.c
+@@ -112,6 +112,9 @@ static VideoBootStrap *bootstrap[] = {
+ #if SDL_VIDEO_DRIVER_KMSDRM
+     &KMSDRM_bootstrap,
+ #endif
++#if SDL_VIDEO_DRIVER_MALI
++    &MALI_bootstrap,
++#endif
+ #if SDL_VIDEO_DRIVER_RISCOS
+     &RISCOS_bootstrap,
+ #endif
+diff --git a/src/video/mali-fbdev/SDL_maliopengles.c b/src/video/mali-fbdev/SDL_maliopengles.c
+new file mode 100644
+index 0000000..56e3575
+--- /dev/null
++++ b/src/video/mali-fbdev/SDL_maliopengles.c
+@@ -0,0 +1,39 @@
++/*
++  Simple DirectMedia Layer
++  Copyright (C) 1997-2023 Sam Lantinga <slouken@libsdl.org>
++
++  This software is provided 'as-is', without any express or implied
++  warranty.  In no event will the authors be held liable for any damages
++  arising from the use of this software.
++
++  Permission is granted to anyone to use this software for any purpose,
++  including commercial applications, and to alter it and redistribute it
++  freely, subject to the following restrictions:
++
++  1. The origin of this software must not be misrepresented; you must not
++     claim that you wrote the original software. If you use this software
++     in a product, an acknowledgment in the product documentation would be
++     appreciated but is not required.
++  2. Altered source versions must be plainly marked as such, and must not be
++     misrepresented as being the original software.
++  3. This notice may not be removed or altered from any source distribution.
++
++  Altered from the mali-fbdev driver carried by the Knulli firmware.
++*/
++#include "../../SDL_internal.h"
++
++#if SDL_VIDEO_DRIVER_MALI && SDL_VIDEO_OPENGL_EGL
++
++#include "SDL_maliopengles.h"
++#include "SDL_malivideo.h"
++
++int MALI_GLES_LoadLibrary(_THIS, const char *path)
++{
++    return SDL_EGL_LoadLibrary(_this, path, EGL_DEFAULT_DISPLAY, 0);
++}
++
++SDL_EGL_CreateContext_impl(MALI)
++SDL_EGL_SwapWindow_impl(MALI)
++SDL_EGL_MakeCurrent_impl(MALI)
++
++#endif /* SDL_VIDEO_DRIVER_MALI && SDL_VIDEO_OPENGL_EGL */
+diff --git a/src/video/mali-fbdev/SDL_maliopengles.h b/src/video/mali-fbdev/SDL_maliopengles.h
+new file mode 100644
+index 0000000..e3c3bd6
+--- /dev/null
++++ b/src/video/mali-fbdev/SDL_maliopengles.h
+@@ -0,0 +1,48 @@
++/*
++  Simple DirectMedia Layer
++  Copyright (C) 1997-2023 Sam Lantinga <slouken@libsdl.org>
++
++  This software is provided 'as-is', without any express or implied
++  warranty.  In no event will the authors be held liable for any damages
++  arising from the use of this software.
++
++  Permission is granted to anyone to use this software for any purpose,
++  including commercial applications, and to alter it and redistribute it
++  freely, subject to the following restrictions:
++
++  1. The origin of this software must not be misrepresented; you must not
++     claim that you wrote the original software. If you use this software
++     in a product, an acknowledgment in the product documentation would be
++     appreciated but is not required.
++  2. Altered source versions must be plainly marked as such, and must not be
++     misrepresented as being the original software.
++  3. This notice may not be removed or altered from any source distribution.
++
++  Altered from the mali-fbdev driver carried by the Knulli firmware.
++*/
++
++#ifndef SDL_maliopengles_h_
++#define SDL_maliopengles_h_
++
++#include "../../SDL_internal.h"
++
++#if SDL_VIDEO_DRIVER_MALI && SDL_VIDEO_OPENGL_EGL
++
++#include "../SDL_sysvideo.h"
++#include "../SDL_egl_c.h"
++
++#define MALI_GLES_GetAttribute    SDL_EGL_GetAttribute
++#define MALI_GLES_GetProcAddress  SDL_EGL_GetProcAddress
++#define MALI_GLES_UnloadLibrary   SDL_EGL_UnloadLibrary
++#define MALI_GLES_SetSwapInterval SDL_EGL_SetSwapInterval
++#define MALI_GLES_GetSwapInterval SDL_EGL_GetSwapInterval
++#define MALI_GLES_DeleteContext   SDL_EGL_DeleteContext
++
++extern int MALI_GLES_LoadLibrary(_THIS, const char *path);
++extern SDL_GLContext MALI_GLES_CreateContext(_THIS, SDL_Window *window);
++extern int MALI_GLES_SwapWindow(_THIS, SDL_Window *window);
++extern int MALI_GLES_MakeCurrent(_THIS, SDL_Window *window, SDL_GLContext context);
++
++#endif /* SDL_VIDEO_DRIVER_MALI && SDL_VIDEO_OPENGL_EGL */
++
++#endif /* SDL_maliopengles_h_ */
+diff --git a/src/video/mali-fbdev/SDL_malivideo.c b/src/video/mali-fbdev/SDL_malivideo.c
+new file mode 100644
+index 0000000..d104123
+--- /dev/null
++++ b/src/video/mali-fbdev/SDL_malivideo.c
+@@ -0,0 +1,228 @@
++/*
++  Simple DirectMedia Layer
++  Copyright (C) 1997-2023 Sam Lantinga <slouken@libsdl.org>
++
++  This software is provided 'as-is', without any express or implied
++  warranty.  In no event will the authors be held liable for any damages
++  arising from the use of this software.
++
++  Permission is granted to anyone to use this software for any purpose,
++  including commercial applications, and to alter it and redistribute it
++  freely, subject to the following restrictions:
++
++  1. The origin of this software must not be misrepresented; you must not
++     claim that you wrote the original software. If you use this software
++     in a product, an acknowledgment in the product documentation would be
++     appreciated but is not required.
++  2. Altered source versions must be plainly marked as such, and must not be
++     misrepresented as being the original software.
++  3. This notice may not be removed or altered from any source distribution.
++
++  Altered from the mali-fbdev driver carried by the Knulli firmware.
++*/
++#include "../../SDL_internal.h"
++
++#if SDL_VIDEO_DRIVER_MALI
++
++#include <fcntl.h>
++#include <linux/fb.h>
++#include <sys/ioctl.h>
++#include <unistd.h>
++
++#include "../SDL_sysvideo.h"
++#include "SDL_syswm.h"
++#include "../../events/SDL_events_c.h"
++
++#ifdef SDL_INPUT_LINUXEV
++#include "../../core/linux/SDL_evdev.h"
++#endif
++
++#include "SDL_malivideo.h"
++#include "SDL_maliopengles.h"
++
++static void MALI_Destroy(SDL_VideoDevice *device)
++{
++    SDL_free(device->driverdata);
++    SDL_free(device);
++}
++
++static SDL_VideoDevice *MALI_Create(void)
++{
++    SDL_VideoDevice *device;
++
++    if (access("/dev/mali0", F_OK) != 0 || access("/dev/fb0", F_OK) != 0) {
++        return NULL;
++    }
++
++    device = (SDL_VideoDevice *)SDL_calloc(1, sizeof(SDL_VideoDevice));
++    if (!device) {
++        SDL_OutOfMemory();
++        return NULL;
++    }
++
++    device->free = MALI_Destroy;
++    device->VideoInit = MALI_VideoInit;
++    device->VideoQuit = MALI_VideoQuit;
++    device->GetDisplayModes = MALI_GetDisplayModes;
++    device->SetDisplayMode = MALI_SetDisplayMode;
++    device->CreateSDLWindow = MALI_CreateWindow;
++    device->DestroyWindow = MALI_DestroyWindow;
++    device->SetWindowSize = MALI_SetWindowSize;
++    device->GetWindowWMInfo = MALI_GetWindowWMInfo;
++    device->GL_LoadLibrary = MALI_GLES_LoadLibrary;
++    device->GL_GetProcAddress = MALI_GLES_GetProcAddress;
++    device->GL_UnloadLibrary = MALI_GLES_UnloadLibrary;
++    device->GL_CreateContext = MALI_GLES_CreateContext;
++    device->GL_MakeCurrent = MALI_GLES_MakeCurrent;
++    device->GL_SetSwapInterval = MALI_GLES_SetSwapInterval;
++    device->GL_GetSwapInterval = MALI_GLES_GetSwapInterval;
++    device->GL_SwapWindow = MALI_GLES_SwapWindow;
++    device->GL_DeleteContext = MALI_GLES_DeleteContext;
++    device->PumpEvents = MALI_PumpEvents;
++
++    return device;
++}
++
++VideoBootStrap MALI_bootstrap = {
++    "mali",
++    "Mali fbdev EGL video driver",
++    MALI_Create
++};
++
++int MALI_VideoInit(_THIS)
++{
++    SDL_VideoDisplay display;
++    SDL_DisplayMode mode;
++    SDL_DisplayData *data;
++    struct fb_var_screeninfo vinfo;
++    int fd;
++
++    fd = open("/dev/fb0", O_RDWR, 0);
++    if (fd < 0) {
++        return SDL_SetError("mali-fbdev: could not open /dev/fb0");
++    }
++    if (ioctl(fd, FBIOGET_VSCREENINFO, &vinfo) < 0) {
++        close(fd);
++        return SDL_SetError("mali-fbdev: could not read the framebuffer size");
++    }
++    close(fd);
++
++    data = (SDL_DisplayData *)SDL_calloc(1, sizeof(SDL_DisplayData));
++    if (!data) {
++        return SDL_OutOfMemory();
++    }
++    data->native_display.width = vinfo.xres;
++    data->native_display.height = vinfo.yres;
++
++    SDL_zero(mode);
++    mode.w = vinfo.xres;
++    mode.h = vinfo.yres;
++    mode.refresh_rate = 60;
++    mode.format = SDL_PIXELFORMAT_RGBX8888;
++
++    SDL_zero(display);
++    display.desktop_mode = mode;
++    display.current_mode = mode;
++    display.driverdata = data;
++    if (SDL_AddVideoDisplay(&display, SDL_FALSE) < 0) {
++        return -1;
++    }
++
++#ifdef SDL_INPUT_LINUXEV
++    if (SDL_EVDEV_Init() < 0) {
++        return -1;
++    }
++#endif
++
++    return 0;
++}
++
++void MALI_VideoQuit(_THIS)
++{
++#ifdef SDL_INPUT_LINUXEV
++    SDL_EVDEV_Quit();
++#endif
++}
++
++void MALI_GetDisplayModes(_THIS, SDL_VideoDisplay *display)
++{
++    SDL_AddDisplayMode(display, &display->current_mode);
++}
++
++int MALI_SetDisplayMode(_THIS, SDL_VideoDisplay *display, SDL_DisplayMode *mode)
++{
++    return 0;
++}
++
++int MALI_CreateWindow(_THIS, SDL_Window *window)
++{
++    SDL_WindowData *windowdata;
++    SDL_DisplayData *displaydata = SDL_GetDisplayDriverData(0);
++
++    windowdata = (SDL_WindowData *)SDL_calloc(1, sizeof(SDL_WindowData));
++    if (!windowdata) {
++        return SDL_OutOfMemory();
++    }
++
++    window->w = displaydata->native_display.width;
++    window->h = displaydata->native_display.height;
++    window->flags |= SDL_WINDOW_OPENGL;
++
++    if (!_this->egl_data && SDL_GL_LoadLibrary(NULL) < 0) {
++        SDL_free(windowdata);
++        return -1;
++    }
++
++    windowdata->egl_surface = SDL_EGL_CreateSurface(_this, (NativeWindowType)&displaydata->native_display);
++    if (windowdata->egl_surface == EGL_NO_SURFACE) {
++        SDL_free(windowdata);
++        return SDL_SetError("mali-fbdev: could not create the EGL window surface");
++    }
++
++    window->driverdata = windowdata;
++    SDL_SetMouseFocus(window);
++    SDL_SetKeyboardFocus(window);
++
++    return 0;
++}
++
++/* The framebuffer cannot change size, so report the panel size back and let the app refit. */
++void MALI_SetWindowSize(_THIS, SDL_Window *window)
++{
++    SDL_DisplayData *displaydata = SDL_GetDisplayDriverData(0);
++
++    window->w = displaydata->native_display.width;
++    window->h = displaydata->native_display.height;
++    SDL_OnWindowResized(window);
++}
++
++void MALI_DestroyWindow(_THIS, SDL_Window *window)
++{
++    SDL_WindowData *data = window->driverdata;
++
++    if (data) {
++        if (data->egl_surface != EGL_NO_SURFACE) {
++            SDL_EGL_DestroySurface(_this, data->egl_surface);
++        }
++        SDL_free(data);
++    }
++    window->driverdata = NULL;
++}
++
++SDL_bool MALI_GetWindowWMInfo(_THIS, SDL_Window *window, struct SDL_SysWMinfo *info)
++{
++    if (info->version.major <= SDL_MAJOR_VERSION) {
++        return SDL_TRUE;
++    }
++    SDL_SetError("Application not compiled with SDL %d", SDL_MAJOR_VERSION);
++    return SDL_FALSE;
++}
++
++void MALI_PumpEvents(_THIS)
++{
++#ifdef SDL_INPUT_LINUXEV
++    SDL_EVDEV_Poll();
++#endif
++}
++
++#endif /* SDL_VIDEO_DRIVER_MALI */
+diff --git a/src/video/mali-fbdev/SDL_malivideo.h b/src/video/mali-fbdev/SDL_malivideo.h
+new file mode 100644
+index 0000000..29e4a38
+--- /dev/null
++++ b/src/video/mali-fbdev/SDL_malivideo.h
+@@ -0,0 +1,55 @@
++/*
++  Simple DirectMedia Layer
++  Copyright (C) 1997-2023 Sam Lantinga <slouken@libsdl.org>
++
++  This software is provided 'as-is', without any express or implied
++  warranty.  In no event will the authors be held liable for any damages
++  arising from the use of this software.
++
++  Permission is granted to anyone to use this software for any purpose,
++  including commercial applications, and to alter it and redistribute it
++  freely, subject to the following restrictions:
++
++  1. The origin of this software must not be misrepresented; you must not
++     claim that you wrote the original software. If you use this software
++     in a product, an acknowledgment in the product documentation would be
++     appreciated but is not required.
++  2. Altered source versions must be plainly marked as such, and must not be
++     misrepresented as being the original software.
++  3. This notice may not be removed or altered from any source distribution.
++
++  Altered from the mali-fbdev driver carried by the Knulli firmware.
++*/
++
++#ifndef SDL_malivideo_h_
++#define SDL_malivideo_h_
++
++#include "../../SDL_internal.h"
++#include "../SDL_sysvideo.h"
++
++#include "SDL_egl.h"
++
++typedef struct SDL_DisplayData
++{
++    struct {
++        unsigned short width;
++        unsigned short height;
++    } native_display;
++} SDL_DisplayData;
++
++typedef struct SDL_WindowData
++{
++    EGLSurface egl_surface;
++} SDL_WindowData;
++
++int MALI_VideoInit(_THIS);
++void MALI_VideoQuit(_THIS);
++void MALI_GetDisplayModes(_THIS, SDL_VideoDisplay *display);
++int MALI_SetDisplayMode(_THIS, SDL_VideoDisplay *display, SDL_DisplayMode *mode);
++int MALI_CreateWindow(_THIS, SDL_Window *window);
++void MALI_DestroyWindow(_THIS, SDL_Window *window);
++void MALI_SetWindowSize(_THIS, SDL_Window *window);
++SDL_bool MALI_GetWindowWMInfo(_THIS, SDL_Window *window, struct SDL_SysWMinfo *info);
++void MALI_PumpEvents(_THIS);
++
++#endif /* SDL_malivideo_h_ */
+diff --git a/src/video/mali-fbdev/meson.build b/src/video/mali-fbdev/meson.build
+new file mode 100644
+index 0000000..4dd4053
+--- /dev/null
++++ b/src/video/mali-fbdev/meson.build
+@@ -0,0 +1,4 @@
++c_sources += files(
++    'SDL_maliopengles.c',
++    'SDL_malivideo.c',
++)
+diff --git a/src/video/meson.build b/src/video/meson.build
+index 0ccd2ed..8b64a66 100644
+--- a/src/video/meson.build
++++ b/src/video/meson.build
+@@ -29,6 +29,7 @@ subdir('dummy')
+ subdir('emscripten')
+ subdir('haiku')
+ subdir('kmsdrm')
++subdir('mali-fbdev')
+ subdir('nacl')
+ subdir('offscreen')
+ subdir('pandora')
