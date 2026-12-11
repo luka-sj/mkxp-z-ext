@@ -55,6 +55,9 @@ struct ALStream
 	SDL_mutex *pauseMut;
 	bool preemptPause;
 
+	SDL_mutex *wakeMut;
+	SDL_cond *wakeCond;
+
 	/* When this flag isn't set and alSrc is
 	 * in 'STOPPED' state, stream isn't over
 	 * (it just hasn't started yet) */
@@ -112,6 +115,9 @@ private:
 	void resumeStream();
 
 	void checkStopped();
+
+	void wake();
+	void idle();
 
 	/* thread func */
 	void streamData();
