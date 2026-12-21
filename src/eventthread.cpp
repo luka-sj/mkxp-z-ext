@@ -104,6 +104,8 @@ enum
     REQUEST_TEXTMODE,
     
     REQUEST_SETTINGS,
+
+    REQUEST_DROPINPUT,
     
     UPDATE_FPS,
     UPDATE_SCREEN_RECT,
@@ -511,6 +513,17 @@ void EventThread::process(RGSSThreadData &rtData)
                         SDL_SetWindowTitle(win, rtData.config.windowTitle.c_str());
                         break;
                         
+                    case REQUEST_DROPINPUT :
+                        SDL_PumpEvents();
+                        SDL_FlushEvents(SDL_KEYDOWN, SDL_TEXTINPUT);
+                        SDL_FlushEvents(SDL_MOUSEMOTION, SDL_MOUSEWHEEL);
+                        SDL_FlushEvents(SDL_JOYAXISMOTION, SDL_JOYBUTTONUP);
+                        SDL_FlushEvents(SDL_CONTROLLERAXISMOTION, SDL_CONTROLLERBUTTONUP);
+                        SDL_FlushEvents(SDL_FINGERDOWN, SDL_FINGERMOTION);
+                        resetInputStates();
+                        inputDropped.set();
+                        break;
+
                     case REQUEST_TEXTMODE :
                         if (event.user.code)
                         {
@@ -776,6 +789,16 @@ void EventThread::requestTextInputMode(bool mode)
     event.type = usrIdStart + REQUEST_TEXTMODE;
     event.user.code = mode;
     SDL_PushEvent(&event);
+}
+
+void EventThread::dropInput(int timeoutMs)
+{
+    inputDropped.clear();
+    SDL_Event event;
+    event.type = usrIdStart + REQUEST_DROPINPUT;
+    SDL_PushEvent(&event);
+    for (int i = 0; i < timeoutMs && !inputDropped; ++i)
+        SDL_Delay(1);
 }
 
 void EventThread::requestSettingsMenu()

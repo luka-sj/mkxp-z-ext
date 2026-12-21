@@ -60,6 +60,7 @@
 
 #include <theoraplay.h>
 
+#include <alc.h>
 #include <algorithm>
 #include <errno.h>
 #include <functional>
@@ -1039,12 +1040,13 @@ private:
 
 std::function<void ()> mkxp_angle_direct3d_resize_callback = nullptr;
 
+static bool handoffDone = false;
+
 // A launcher still drawing the screen deletes this file once it has let go of it.
 static void waitForHandoff() {
-    static bool done = false;
-    if (done)
+    if (handoffDone)
         return;
-    done = true;
+    handoffDone = true;
 
     const char *path = getenv("MKXPZ_HANDOFF_FILE");
     if (!path || !*path)
@@ -1088,6 +1090,7 @@ struct GraphicsPrivate {
     
     int frameRate;
     int frameCount;
+    int redrawFrames;
     int brightness;
     
     double last_update;
@@ -1137,7 +1140,7 @@ struct GraphicsPrivate {
     winSize(rtData->config.defScreenW, rtData->config.defScreenH),
     screen(scRes.x, scRes.y), threadData(rtData),
     glCtx(SDL_GL_GetCurrentContext()), multithreadedMode(true),
-    frameRate(DEF_FRAMERATE), frameCount(0), brightness(255),
+    frameRate(DEF_FRAMERATE), frameCount(0), redrawFrames(0), brightness(255),
     fpsLimiter(frameRate), useFrameSkip(rtData->config.frameSkip),
     fastForward(1), fastForwardCount(0),
     shaderTimeScale(1), shaderTimeBase(0), shaderTimeAccum(0), frozen(false),
@@ -1313,17 +1316,93 @@ private:
             };
             FBO::clear();
             metaBlitBufferFlippedScaled(args...);
+            if (redrawFrames > 0)
+                drawRedrawNudge(screenSize);
             GLThread::swap(threadData->window);
             mkxp_angle_direct3d_resize_callback = nullptr;
         }
 
         GLMeta::blitEnd();
+        if (redrawFrames > 0)
+            --redrawFrames;
 
         ++frameCount;
         threadData->ethread->notifyFrame();
     }
 
+    // Shifts every pixel by one step, up for six frames and back down for six, so the display redraws all of it.
+    void drawRedrawNudge(const Vec2i &size) {
+        const float step = 1.0f / 255.0f;
+        FBO::bind(FBO::ID(0));
+        glState.viewport.pushSet(IntRect(0, 0, size.x, size.y));
+        glState.blend.pushSet(true);
+        glState.blendMode.pushSet(redrawFrames > 6 ? BlendAddition : BlendSubstraction);
+
+        SimpleColorShader &shader = shState->shaders().simpleColor;
+        shader.bind();
+        shader.applyViewportProj();
+        shader.setTranslation(Vec2i());
+
+        Quad &quad = shState->gpQuad();
+        quad.setTexPosRect(IntRect(0, 0, size.x, size.y), IntRect(0, 0, size.x, size.y));
+        quad.setColor(Vec4(step, step, step, 1.0f));
+        quad.draw();
+        quad.setColor(Vec4(1, 1, 1, 1));
+
+        glState.blendMode.pop();
+        glState.blend.pop();
+        glState.viewport.pop();
+    }
+
 public:
+    void checkPark() {
+        static const char *path = getenv("MKXPZ_PARK_FILE");
+        if (!path || !*path || access(path, F_OK) != 0)
+            return;
+        park(path);
+    }
+
+    void park(const char *path) {
+        typedef ALCboolean (ALC_APIENTRY *ReopenFn)(ALCdevice *, const ALCchar *, const ALCint *);
+        typedef void (ALC_APIENTRY *PauseFn)(ALCdevice *);
+
+        GLThread::finish();
+
+        ALCdevice *dev = threadData->alcDev;
+        ReopenFn reopen = (ReopenFn) alcGetProcAddress(dev, "alcReopenDeviceSOFT");
+        PauseFn pause = (PauseFn) alcGetProcAddress(dev, "alcDevicePauseSOFT");
+        PauseFn resume = (PauseFn) alcGetProcAddress(dev, "alcDeviceResumeSOFT");
+
+        if (pause)
+            pause(dev);
+        bool released = reopen && reopen(dev, "Parked", nullptr);
+
+        std::string temp = std::string(path) + ".tmp";
+        if (FILE *file = fopen(temp.c_str(), "w")) {
+            fputs(released ? "parked" : "parked held", file);
+            fclose(file);
+            rename(temp.c_str(), path);
+        }
+        Debug() << (released ? "Parked" : "Parked, sound held");
+
+        while (access(path, F_OK) == 0 && !threadData->rqTerm)
+            SDL_Delay(5);
+        if (threadData->rqTerm)
+            return;
+
+        if (released)
+            for (int i = 0; i < 20 && !reopen(dev, nullptr, nullptr); ++i)
+                SDL_Delay(50);
+        if (resume)
+            resume(dev);
+
+        threadData->ethread->dropInput(100);
+        handoffDone = false;
+        redrawFrames = 12;
+        fpsLimiter.resetFrameAdjust();
+        Debug() << "Unparked";
+    }
+
     void swapGLBuffer(const Vec2i &screenSize, TEXFBO &source, int scaleIsSpecial) {
         swapGLBufferImpl(screenSize, source, scaleIsSpecial, scaleIsSpecial);
     }
@@ -1516,7 +1595,7 @@ void Graphics::update(bool checkForShutdown) {
         p->checkShutDownReset();
     
     p->checkSyncLock();
-    
+    p->checkPark();
     
 #ifdef MKXPZ_STEAM
     if (STEAMSHIM_alive())
