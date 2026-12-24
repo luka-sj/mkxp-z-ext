@@ -22,6 +22,7 @@
 
 #include "util/disposable.h"
 
+#include <string>
 #include <vector>
 
 class Bitmap;
@@ -97,6 +98,15 @@ public:
 	float getBBoxHeight() const;
 	float getBBoxDepth() const;
 	void getBounds(float min[3], float max[3]) const;
+
+	/* Named clips of a glTF model, empty for an OBJ. A null name poses the mesh at rest,
+	 * and seconds past the end of a clip loop. */
+	std::vector<std::string> animations() const;
+	float animationLength(const char *name) const;
+	void animate(const char *name, double seconds);
+
+	/* Scales the posed mesh along its own axes. */
+	void setStretch(float x, float y, float z);
 
 	/* Custom shader */
 	CustomShader *getShader() const;

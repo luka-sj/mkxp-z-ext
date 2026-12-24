@@ -18,6 +18,7 @@
 */
 
 #include "model3d.h"
+#include "modelrig.h"
 #include "bitmap.h"
 #include "customshader.h"
 #include "sharedstate.h"
@@ -314,6 +315,15 @@ struct Model3DPrivate
 	int vertexCount;
 	std::vector<float> verts;
 
+	/* Bones and clips of a glTF model, with the mesh before stretching */
+	ModelRig *rig;
+	std::vector<float> source;
+	float stretch[3];
+	int poseClip;
+	float poseTime;
+	float restMin[3], restMax[3];
+	float sweepMin[3], sweepMax[3];
+
 	/* Shader */
 	GLuint program, vertShader, fragShader;
 	GLint u_modelMat, u_viewMat, u_projMat, u_normalMat;
@@ -351,6 +361,7 @@ struct Model3DPrivate
 	      lightX(0.5f), lightY(1.0f), lightZ(0.8f),
 	      ambient(0.2f),
 	      vbo(0), vertexCount(0),
+	      rig(0), poseClip(-1), poseTime(0),
 	      program(0), vertShader(0), fragShader(0), whiteTex(0),
 	      bboxRadius(1.0f),
 	      customShader(0), customProgram(0), customVert(0), customFrag(0)
@@ -358,10 +369,17 @@ struct Model3DPrivate
 		bboxMin[0] = bboxMin[1] = bboxMin[2] = 0;
 		bboxMax[0] = bboxMax[1] = bboxMax[2] = 0;
 		bboxCenter[0] = bboxCenter[1] = bboxCenter[2] = 0;
+		stretch[0] = stretch[1] = stretch[2] = 1;
+		memset(restMin, 0, sizeof(restMin));
+		memset(restMax, 0, sizeof(restMax));
+		memset(sweepMin, 0, sizeof(sweepMin));
+		memset(sweepMax, 0, sizeof(sweepMax));
 	}
 
 	~Model3DPrivate()
 	{
+		delete rig;
+
 		for (size_t i = 0; i < materials.size(); ++i)
 			if (materials[i].hasTex)
 				gl.DeleteTextures(1, &materials[i].texGL);
@@ -515,37 +533,91 @@ static GLuint sharedProgram(const char *frag, int fragLen, const char *fragName)
 }
 
 /* ------------------------------------------------------------------ */
-/*  Constructor                                                       */
+/*  Loading                                                           */
 /* ------------------------------------------------------------------ */
 
-Model3D::Model3D(const char *filename, const char *mtlFilename)
+static void uploadTexture(SDL_RWops *ops, GLint wrapS, GLint wrapT, MaterialGroup &mg)
 {
-	p = new Model3DPrivate;
-
-	/* ---- Read .obj via PhysFS ---- */
-	SDL_RWops ops;
-	shState->fileSystem().openReadRaw(ops, filename, false);
-
-	Sint64 size = SDL_RWsize(&ops);
-	if (size <= 0)
+	SDL_Surface *surf = IMG_Load_RW(ops, 1);
+	if (!surf)
 	{
-		SDL_RWclose(&ops);
-		delete p;
-		throw Exception(Exception::RGSSError,
-		                "Failed to read model file '%s'", filename);
+		Debug() << "Model3D: IMG_Load_RW failed: " << SDL_GetError();
+		return;
 	}
 
-	std::string objData(size, '\0');
-	SDL_RWread(&ops, &objData[0], 1, size);
+	SDL_Surface *rgba = SDL_ConvertSurfaceFormat(surf, SDL_PIXELFORMAT_ABGR8888, 0);
+	SDL_FreeSurface(surf);
+	if (!rgba)
+	{
+		Debug() << "Model3D: surface convert failed";
+		return;
+	}
+
+	gl.GenTextures(1, &mg.texGL);
+	gl.BindTexture(GL_TEXTURE_2D, mg.texGL);
+	gl.TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, rgba->w, rgba->h, 0,
+	              GL_RGBA, GL_UNSIGNED_BYTE, rgba->pixels);
+	/* Nearest, not linear: model textures are pixel art, and
+	 * bilinear filtering blurs their texels away. */
+	gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+	gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+	gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, wrapS);
+	gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, wrapT);
+	mg.hasTex = true;
+
+	SDL_FreeSurface(rgba);
+}
+
+static bool readWhole(const std::string &path, std::string &out)
+{
+	SDL_RWops ops;
+	try
+	{
+		shState->fileSystem().openReadRaw(ops, path.c_str(), false);
+	}
+	catch (const Exception &)
+	{
+		return false;
+	}
+
+	const Sint64 size = SDL_RWsize(&ops);
+	if (size > 0)
+	{
+		out.assign(size, '\0');
+		out.resize(SDL_RWread(&ops, &out[0], 1, size));
+	}
 	SDL_RWclose(&ops);
+	return !out.empty();
+}
 
-	/* Determine base directory for .mtl / texture paths */
-	std::string fnStr(filename);
-	std::string baseDir;
-	size_t slash = fnStr.find_last_of("/\\");
-	if (slash != std::string::npos)
-		baseDir = fnStr.substr(0, slash + 1);
+static bool isRigFile(const std::string &name)
+{
+	const size_t dot = name.find_last_of('.');
+	if (dot == std::string::npos)
+		return false;
 
+	std::string ext = name.substr(dot + 1);
+	for (size_t i = 0; i < ext.size(); ++i)
+		ext[i] = (char)tolower((unsigned char)ext[i]);
+	return ext == "glb" || ext == "gltf";
+}
+
+static void boundsOf(const std::vector<float> &verts, float min[3], float max[3])
+{
+	for (int k = 0; k < 3; ++k)
+		min[k] = max[k] = verts.empty() ? 0 : verts[k];
+	for (size_t v = 0; v + 8 <= verts.size(); v += 8)
+		for (int k = 0; k < 3; ++k)
+		{
+			if (verts[v + k] < min[k]) min[k] = verts[v + k];
+			if (verts[v + k] > max[k]) max[k] = verts[v + k];
+		}
+}
+
+static void loadObj(Model3DPrivate *p, const std::string &fnStr, const std::string &baseDir,
+                    const std::string &objData, const char *mtlFilename,
+                    std::vector<float> &allVerts)
+{
 	/* ---- Parse with tinyobjloader ---- */
 	tinyobj::attrib_t attrib;
 	std::vector<tinyobj::shape_t> shapes;
@@ -570,14 +642,13 @@ Model3D::Model3D(const char *filename, const char *mtlFilename)
 	                           &objStream, &matReader);
 
 	if (!warn.empty())
-		Debug() << "Model3D [" << filename << "] warning: " << warn.c_str();
+		Debug() << "Model3D [" << fnStr.c_str() << "] warning: " << warn.c_str();
 
 	if (!ok)
 	{
-		delete p;
 		throw Exception(Exception::MKXPError,
 		                "Model3D: Failed to load '%s': %s",
-		                filename, err.c_str());
+		                fnStr.c_str(), err.c_str());
 	}
 
 	/* ---- Build interleaved vertex data, grouped by material ---- */
@@ -685,7 +756,6 @@ Model3D::Model3D(const char *filename, const char *mtlFilename)
 	}
 
 	/* Flatten into a single buffer, recording material groups */
-	std::vector<float> allVerts;
 	for (auto &kv : matVerts)
 	{
 		MaterialGroup mg;
@@ -720,123 +790,199 @@ Model3D::Model3D(const char *filename, const char *mtlFilename)
 				try
 				{
 					shState->fileSystem().openReadRaw(texOps, texPath.c_str(), false);
+					uploadTexture(&texOps, GL_REPEAT, GL_REPEAT, mg);
 				}
 				catch (const Exception &)
 				{
 					Debug() << "Model3D: texture not found: " << texPath.c_str();
-					goto skipTex;
 				}
-
-				{
-					SDL_Surface *surf = IMG_Load_RW(&texOps, 1);
-					if (!surf)
-					{
-						Debug() << "Model3D: IMG_Load_RW failed: "
-						        << SDL_GetError();
-						goto skipTex;
-					}
-
-					Debug() << "Model3D: loaded " << surf->w << "x" << surf->h
-					        << " format=0x" << std::hex << surf->format->format
-					        << std::dec;
-
-					/* Convert to RGBA */
-					SDL_Surface *rgba = SDL_ConvertSurfaceFormat(
-					    surf, SDL_PIXELFORMAT_ABGR8888, 0);
-					SDL_FreeSurface(surf);
-
-					if (!rgba)
-					{
-						Debug() << "Model3D: surface convert failed";
-						goto skipTex;
-					}
-
-					GLuint tex;
-					gl.GenTextures(1, &tex);
-					gl.BindTexture(GL_TEXTURE_2D, tex);
-					gl.TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA,
-					              rgba->w, rgba->h, 0,
-					              GL_RGBA, GL_UNSIGNED_BYTE, rgba->pixels);
-					/* Nearest, not linear: model textures are pixel art, and
-					 * bilinear filtering blurs their texels away. */
-					gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-					gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-					gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
-					gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
-
-					mg.texGL = tex;
-					mg.hasTex = true;
-
-					Debug() << "Model3D: texture uploaded OK, GL id=" << tex;
-
-					SDL_FreeSurface(rgba);
-				}
-				skipTex:;
 			}
 		}
 
 		p->materials.push_back(mg);
 		allVerts.insert(allVerts.end(), kv.second.begin(), kv.second.end());
 	}
+}
 
-	p->vertexCount = (int)(allVerts.size() / 8);
+static void loadRig(Model3DPrivate *p, const std::string &fnStr, const std::string &baseDir,
+                    const std::string &contents, const char *mtlFilename)
+{
+	p->rig = new ModelRig(fnStr, contents, readWhole);
 
-	/* ---- Compute bounding box ---- */
-	if (p->vertexCount > 0)
+	/* An explicit .mtl replaces the materials it names. */
+	std::vector<tinyobj::material_t> others;
+	std::map<std::string, int> otherIds;
+	if (mtlFilename)
 	{
-		p->bboxMin[0] = p->bboxMax[0] = allVerts[0];
-		p->bboxMin[1] = p->bboxMax[1] = allVerts[1];
-		p->bboxMin[2] = p->bboxMax[2] = allVerts[2];
+		std::string warn, err;
+		PhysFSMaterialReader reader(baseDir, "", mtlFilename);
+		if (!reader("", &others, &otherIds, &warn, &err))
+			throw Exception(Exception::MKXPError, "Model3D: %s", err.c_str());
+	}
 
-		for (int i = 1; i < p->vertexCount; ++i)
+	const std::vector<ModelRig::Group> &groups = p->rig->groups();
+	for (size_t i = 0; i < groups.size(); ++i)
+	{
+		MaterialGroup mg;
+		mg.startVertex = groups[i].startVertex;
+		mg.vertexCount = groups[i].vertexCount;
+		mg.hasTex = false;
+		mg.texGL = 0;
+		mg.diffuseR = mg.diffuseG = mg.diffuseB = 0.8f;
+		mg.diffuseA = 1.0f;
+
+		if (groups[i].material >= 0)
 		{
-			float x = allVerts[i * 8 + 0];
-			float y = allVerts[i * 8 + 1];
-			float z = allVerts[i * 8 + 2];
-			if (x < p->bboxMin[0]) p->bboxMin[0] = x;
-			if (y < p->bboxMin[1]) p->bboxMin[1] = y;
-			if (z < p->bboxMin[2]) p->bboxMin[2] = z;
-			if (x > p->bboxMax[0]) p->bboxMax[0] = x;
-			if (y > p->bboxMax[1]) p->bboxMax[1] = y;
-			if (z > p->bboxMax[2]) p->bboxMax[2] = z;
+			const ModelRig::Material &mat = p->rig->materials()[groups[i].material];
+			std::string image = mat.image;
+			mg.diffuseR = mat.color[0];
+			mg.diffuseG = mat.color[1];
+			mg.diffuseB = mat.color[2];
+			mg.diffuseA = mat.color[3];
+
+			std::map<std::string, int>::const_iterator other = otherIds.find(mat.name);
+			if (other != otherIds.end())
+			{
+				const tinyobj::material_t &with = others[other->second];
+				mg.diffuseR = with.diffuse[0];
+				mg.diffuseG = with.diffuse[1];
+				mg.diffuseB = with.diffuse[2];
+				mg.diffuseA = (with.dissolve > 0) ? with.dissolve : 1.0f;
+				image.clear();
+				if (!with.diffuse_texname.empty() && !readWhole(baseDir + with.diffuse_texname, image))
+					Debug() << "Model3D: texture not found: " << (baseDir + with.diffuse_texname).c_str();
+			}
+
+			if (!image.empty())
+				uploadTexture(SDL_RWFromConstMem(image.data(), (int)image.size()),
+				              mat.wrapS, mat.wrapT, mg);
+		}
+		p->materials.push_back(mg);
+	}
+}
+
+/* Fits the bounding box to the stretched rest pose and frames it with the camera. */
+static void frameModel(Model3DPrivate *p)
+{
+	float diagonal = 0;
+	for (int k = 0; k < 3; ++k)
+	{
+		p->bboxMin[k] = p->restMin[k] * p->stretch[k];
+		p->bboxMax[k] = p->restMax[k] * p->stretch[k];
+		p->bboxCenter[k] = (p->bboxMin[k] + p->bboxMax[k]) * 0.5f;
+		diagonal += (p->bboxMax[k] - p->bboxMin[k]) * (p->bboxMax[k] - p->bboxMin[k]);
+	}
+	p->bboxRadius = sqrtf(diagonal) * 0.5f;
+
+	const float dist = p->bboxRadius / tanf(p->fov * (float)M_PI / 360.0f);
+	p->camX = p->bboxCenter[0];
+	p->camY = p->bboxCenter[1];
+	p->camZ = p->bboxCenter[2] + dist * 1.2f;
+}
+
+static void uploadVerts(Model3DPrivate *p)
+{
+	gl.BindBuffer(GL_ARRAY_BUFFER, p->vbo);
+	gl.BufferData(GL_ARRAY_BUFFER, p->verts.size() * sizeof(float), p->verts.data(),
+	              p->rig ? GL_DYNAMIC_DRAW : GL_STATIC_DRAW);
+	gl.BindBuffer(GL_ARRAY_BUFFER, 0);
+}
+
+/* Writes the stretched mesh from its source and uploads it. */
+static void stretchVerts(Model3DPrivate *p)
+{
+	p->verts = p->source;
+	const float *by = p->stretch;
+	if (by[0] != 1 || by[1] != 1 || by[2] != 1)
+	{
+		for (size_t v = 0; v + 8 <= p->verts.size(); v += 8)
+		{
+			float *vert = &p->verts[v];
+			float len = 0;
+			for (int k = 0; k < 3; ++k)
+			{
+				vert[k] *= by[k];
+				vert[3 + k] /= by[k];
+				len += vert[3 + k] * vert[3 + k];
+			}
+			len = sqrtf(len);
+			for (int k = 0; k < 3 && len > 1e-9f; ++k)
+				vert[3 + k] /= len;
+		}
+	}
+	uploadVerts(p);
+}
+
+/* ------------------------------------------------------------------ */
+/*  Constructor                                                       */
+/* ------------------------------------------------------------------ */
+
+static void loadModel(Model3DPrivate *p, const char *filename, const char *mtlFilename)
+{
+	std::string contents;
+	SDL_RWops ops;
+	shState->fileSystem().openReadRaw(ops, filename, false);
+
+	Sint64 size = SDL_RWsize(&ops);
+	if (size <= 0)
+	{
+		SDL_RWclose(&ops);
+		throw Exception(Exception::RGSSError,
+		                "Failed to read model file '%s'", filename);
+	}
+
+	contents.assign(size, '\0');
+	SDL_RWread(&ops, &contents[0], 1, size);
+	SDL_RWclose(&ops);
+
+	/* Determine base directory for .mtl / texture paths */
+	std::string fnStr(filename);
+	std::string baseDir;
+	size_t slash = fnStr.find_last_of("/\\");
+	if (slash != std::string::npos)
+		baseDir = fnStr.substr(0, slash + 1);
+
+	if (isRigFile(fnStr))
+	{
+		loadRig(p, fnStr, baseDir, contents, mtlFilename);
+		p->rig->pose(-1, 0, p->source);
+		p->verts = p->source;
+	}
+	else
+	{
+		loadObj(p, fnStr, baseDir, contents, mtlFilename, p->verts);
+	}
+
+	p->vertexCount = (int)(p->verts.size() / 8);
+	boundsOf(p->verts, p->restMin, p->restMax);
+	memcpy(p->sweepMin, p->restMin, sizeof(p->restMin));
+	memcpy(p->sweepMax, p->restMax, sizeof(p->restMax));
+
+	/* Culling needs a box that holds the mesh through every clip. */
+	const int steps = 24;
+	std::vector<float> posed;
+	for (int clip = 0; p->rig && clip < p->rig->clipCount(); ++clip)
+		for (int step = 0; step <= steps; ++step)
+		{
+			float min[3], max[3];
+			p->rig->pose(clip, p->rig->clipLength(clip) * step / steps, posed);
+			boundsOf(posed, min, max);
+			for (int k = 0; k < 3; ++k)
+			{
+				if (min[k] < p->sweepMin[k]) p->sweepMin[k] = min[k];
+				if (max[k] > p->sweepMax[k]) p->sweepMax[k] = max[k];
+			}
 		}
 
-		p->bboxCenter[0] = (p->bboxMin[0] + p->bboxMax[0]) * 0.5f;
-		p->bboxCenter[1] = (p->bboxMin[1] + p->bboxMax[1]) * 0.5f;
-		p->bboxCenter[2] = (p->bboxMin[2] + p->bboxMax[2]) * 0.5f;
+	if (p->vertexCount > 0)
+		frameModel(p);
 
-		float dx = p->bboxMax[0] - p->bboxMin[0];
-		float dy = p->bboxMax[1] - p->bboxMin[1];
-		float dz = p->bboxMax[2] - p->bboxMin[2];
-		p->bboxRadius = sqrtf(dx*dx + dy*dy + dz*dz) * 0.5f;
-
-		/* Set default camera to frame the entire model */
-		float dist = p->bboxRadius / tanf(p->fov * (float)M_PI / 360.0f);
-		p->camX = p->bboxCenter[0];
-		p->camY = p->bboxCenter[1];
-		p->camZ = p->bboxCenter[2] + dist * 1.2f;
-	}
-
-	/* ---- Upload VBO ---- */
 	gl.GenBuffers(1, &p->vbo);
-	gl.BindBuffer(GL_ARRAY_BUFFER, p->vbo);
-	gl.BufferData(GL_ARRAY_BUFFER,
-	              allVerts.size() * sizeof(float),
-	              allVerts.data(), GL_STATIC_DRAW);
-	gl.BindBuffer(GL_ARRAY_BUFFER, 0);
-	p->verts = allVerts;
+	uploadVerts(p);
 
 	/* ---- Compile 3D shader ---- */
-	try
-	{
-		p->program = sharedProgram((const char *)mkxp_shader_model3d_frag,
-		                           mkxp_shader_model3d_frag_len, "model3d.frag");
-	}
-	catch (const Exception &)
-	{
-		delete p;
-		throw;
-	}
+	p->program = sharedProgram((const char *)mkxp_shader_model3d_frag,
+	                           mkxp_shader_model3d_frag_len, "model3d.frag");
 
 	p->u_modelMat     = gl.GetUniformLocation(p->program, "u_modelMat");
 	p->u_viewMat      = gl.GetUniformLocation(p->program, "u_viewMat");
@@ -855,6 +1001,21 @@ Model3D::Model3D(const char *filename, const char *mtlFilename)
 	              GL_RGBA, GL_UNSIGNED_BYTE, white);
 	gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
 	gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+}
+
+Model3D::Model3D(const char *filename, const char *mtlFilename)
+{
+	p = new Model3DPrivate;
+
+	try
+	{
+		loadModel(p, filename, mtlFilename);
+	}
+	catch (...)
+	{
+		delete p;
+		throw;
+	}
 }
 
 Model3D::~Model3D()
@@ -948,8 +1109,75 @@ void Model3D::getBounds(float min[3], float max[3]) const
 {
 	guardDisposed();
 
-	memcpy(min, p->bboxMin, sizeof(p->bboxMin));
-	memcpy(max, p->bboxMax, sizeof(p->bboxMax));
+	for (int k = 0; k < 3; ++k)
+	{
+		min[k] = p->sweepMin[k] * p->stretch[k];
+		max[k] = p->sweepMax[k] * p->stretch[k];
+	}
+}
+
+/* ------------------------------------------------------------------ */
+/*  Animation                                                         */
+/* ------------------------------------------------------------------ */
+
+static int clipNamed(const Model3DPrivate *p, const char *name)
+{
+	const int clip = p->rig ? p->rig->findClip(name) : -1;
+	if (clip < 0)
+		throw Exception(Exception::ArgumentError, "Model3D: no animation named '%s'", name);
+	return clip;
+}
+
+std::vector<std::string> Model3D::animations() const
+{
+	guardDisposed();
+
+	std::vector<std::string> names;
+	for (int i = 0; p->rig && i < p->rig->clipCount(); ++i)
+		names.push_back(p->rig->clipName(i));
+	return names;
+}
+
+float Model3D::animationLength(const char *name) const
+{
+	guardDisposed();
+	return p->rig ? p->rig->clipLength(clipNamed(p, name)) : (float)clipNamed(p, name);
+}
+
+void Model3D::animate(const char *name, double seconds)
+{
+	guardDisposed();
+
+	if (!p->rig && !name)
+		return;
+	const int clip = name ? clipNamed(p, name) : -1;
+	const double length = clip >= 0 ? p->rig->clipLength(clip) : 0;
+	double at = length > 0 ? fmod(seconds, length) : 0;
+	if (at < 0)
+		at += length;
+	if (clip == p->poseClip && (float)at == p->poseTime)
+		return;
+
+	p->rig->pose(clip, (float)at, p->source);
+	p->poseClip = clip;
+	p->poseTime = (float)at;
+	stretchVerts(p);
+}
+
+void Model3D::setStretch(float x, float y, float z)
+{
+	guardDisposed();
+
+	if (!(x > 0 && y > 0 && z > 0))
+		throw Exception(Exception::ArgumentError, "Model3D: stretch needs three numbers above zero");
+
+	if (p->source.empty())
+		p->source = p->verts;
+	p->stretch[0] = x;
+	p->stretch[1] = y;
+	p->stretch[2] = z;
+	stretchVerts(p);
+	frameModel(p);
 }
 
 CustomShader *Model3D::getShader() const

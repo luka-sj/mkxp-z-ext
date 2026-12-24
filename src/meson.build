@@ -1249,6 +1249,8 @@ main_source = files(
     'display/bitmap.cpp',
     'display/customshader.cpp',
     'display/model3d.cpp',
+    'display/modelrig.cpp',
+    'display/cgltf/cgltf.cpp',
     'display/tinyobjloader/tiny_obj_loader.cpp',
     'display/font.cpp',
     'display/graphics.cpp',
