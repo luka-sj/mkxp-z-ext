@@ -529,6 +529,44 @@ static void sample(const std::vector<float> &times, const std::vector<float> &va
 			out[k] = a[k] + (b[k] - a[k]) * t;
 }
 
+std::vector<bool> ModelRig::movingVertices() const
+{
+	std::vector<bool> moved(nodes.size());
+	for (size_t i = 0; i < clips.size(); ++i)
+		for (size_t c = 0; c < clips[i].channels.size(); ++c)
+		{
+			const Channel &channel = clips[i].channels[c];
+			const Node &node = nodes[channel.node];
+			const float *rest = channel.path == cgltf_animation_path_type_rotation ? node.r :
+			                    channel.path == cgltf_animation_path_type_scale ? node.s : node.t;
+			const bool cubic = channel.step == cgltf_interpolation_type_cubic_spline;
+			const size_t per = channel.width * (cubic ? 3 : 1);
+			const size_t middle = cubic ? channel.width : 0;
+
+			bool away = node.hasMatrix;
+			for (size_t key = 0; !away && key < channel.times.size(); ++key)
+				for (int k = 0; k < channel.width; ++k)
+					away = away || fabsf(channel.values[key * per + middle + k] - rest[k]) > 1e-4f;
+			if (away)
+				moved[channel.node] = true;
+		}
+
+	for (size_t i = 0; i < order.size(); ++i)
+		if (nodes[order[i]].parent >= 0 && moved[nodes[order[i]].parent])
+			moved[order[i]] = true;
+
+	std::vector<bool> out(vertices.size());
+	for (size_t i = 0; i < vertices.size(); ++i)
+	{
+		const Vertex &v = vertices[i];
+		bool moves = v.skin < 0 && moved[v.node];
+		for (int k = 0; v.skin >= 0 && k < 4; ++k)
+			moves = moves || (v.weights[k] > 0 && moved[skins[v.skin].joints[v.joints[k]]]);
+		out[i] = moves;
+	}
+	return out;
+}
+
 void ModelRig::pose(int clip, float seconds, std::vector<float> &out) const
 {
 	std::vector<Node> posed(nodes);

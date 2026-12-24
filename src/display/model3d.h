@@ -99,6 +99,9 @@ public:
 	float getBBoxDepth() const;
 	void getBounds(float min[3], float max[3]) const;
 
+	/* Bounds of the parts no clip moves, or of the whole rest pose when every part moves. */
+	void getStillBounds(float min[3], float max[3]) const;
+
 	/* Named clips of a glTF model, empty for an OBJ. A null name poses the mesh at rest,
 	 * and seconds past the end of a clip loop. */
 	std::vector<std::string> animations() const;

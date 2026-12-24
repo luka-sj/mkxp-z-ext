@@ -323,6 +323,7 @@ struct Model3DPrivate
 	float poseTime;
 	float restMin[3], restMax[3];
 	float sweepMin[3], sweepMax[3];
+	float stillMin[3], stillMax[3];
 
 	/* Shader */
 	GLuint program, vertShader, fragShader;
@@ -374,6 +375,8 @@ struct Model3DPrivate
 		memset(restMax, 0, sizeof(restMax));
 		memset(sweepMin, 0, sizeof(sweepMin));
 		memset(sweepMax, 0, sizeof(sweepMax));
+		memset(stillMin, 0, sizeof(stillMin));
+		memset(stillMax, 0, sizeof(stillMax));
 	}
 
 	~Model3DPrivate()
@@ -958,6 +961,13 @@ static void loadModel(Model3DPrivate *p, const char *filename, const char *mtlFi
 	memcpy(p->sweepMin, p->restMin, sizeof(p->restMin));
 	memcpy(p->sweepMax, p->restMax, sizeof(p->restMax));
 
+	std::vector<float> still;
+	const std::vector<bool> moving = p->rig ? p->rig->movingVertices() : std::vector<bool>();
+	for (size_t i = 0; i < moving.size(); ++i)
+		if (!moving[i])
+			still.insert(still.end(), p->verts.begin() + i * 8, p->verts.begin() + (i + 1) * 8);
+	boundsOf(still.empty() ? p->verts : still, p->stillMin, p->stillMax);
+
 	/* Culling needs a box that holds the mesh through every clip. */
 	const int steps = 24;
 	std::vector<float> posed;
@@ -1113,6 +1123,17 @@ void Model3D::getBounds(float min[3], float max[3]) const
 	{
 		min[k] = p->sweepMin[k] * p->stretch[k];
 		max[k] = p->sweepMax[k] * p->stretch[k];
+	}
+}
+
+void Model3D::getStillBounds(float min[3], float max[3]) const
+{
+	guardDisposed();
+
+	for (int k = 0; k < 3; ++k)
+	{
+		min[k] = p->stillMin[k] * p->stretch[k];
+		max[k] = p->stillMax[k] * p->stretch[k];
 	}
 }
 

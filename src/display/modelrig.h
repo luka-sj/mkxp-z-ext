@@ -61,6 +61,9 @@ public:
 	/* Writes position, normal and UV of every vertex. A negative clip is the rest pose. */
 	void pose(int clip, float seconds, std::vector<float> &out) const;
 
+	/* Marks every vertex that some clip takes away from the rest pose. */
+	std::vector<bool> movingVertices() const;
+
 private:
 	struct Node
 	{

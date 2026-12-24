@@ -154,6 +154,19 @@ RB_METHOD_GUARD(model3dStretch) {
 }
 RB_METHOD_GUARD_END
 
+RB_METHOD_GUARD(model3dStillBounds) {
+    RB_UNUSED_PARAM;
+    Model3D *m = getPrivateData<Model3D>(self);
+
+    float min[3], max[3];
+    m->getStillBounds(min, max);
+    VALUE ary = rb_ary_new();
+    for (int i = 0; i < 6; ++i)
+        rb_ary_push(ary, rb_float_new(i < 3 ? min[i] : max[i - 3]));
+    return ary;
+}
+RB_METHOD_GUARD_END
+
 /* Read-only bounds getter macro */
 #define DEF_M3D_READER_F(PropName) \
 RB_METHOD_GUARD(model3dGet##PropName) { \
@@ -232,6 +245,7 @@ void model3dBindingInit() {
     _rb_define_method(klass, "animate", model3dAnimate);
     _rb_define_method(klass, "stretch", model3dStretch);
 
+    _rb_define_method(klass, "still_bounds", model3dStillBounds);
     _rb_define_method(klass, "bbox_radius", model3dGetBBoxRadius);
     _rb_define_method(klass, "bbox_width", model3dGetBBoxWidth);
     _rb_define_method(klass, "bbox_height", model3dGetBBoxHeight);
