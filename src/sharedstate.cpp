@@ -113,6 +113,7 @@ struct SharedStatePrivate
 	      input(*threadData),
 	      audio(*threadData),
 	      _glState(threadData->config),
+	      texPool(threadData->config.texturePoolMB > 0 ? (uint32_t) threadData->config.texturePoolMB * 1000000u : 0u),
 	      fontState(threadData->config),
 	      stampCounter(0)
 	{}
@@ -145,7 +146,7 @@ struct SharedStatePrivate
 			fileSystem.addPath(config.rtps[i].c_str());
 
 		if (config.pathCache)
-			fileSystem.createPathCache();
+			fileSystem.createPathCache(config.pathCacheFile.c_str());
 
 		fileSystem.initFontSets(fontState);
 

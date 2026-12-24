@@ -109,6 +109,64 @@ RB_METHOD_GUARD(model3dSetShader) {
 }
 RB_METHOD_GUARD_END
 
+RB_METHOD_GUARD(model3dAnimations) {
+    RB_UNUSED_PARAM;
+    Model3D *m = getPrivateData<Model3D>(self);
+
+    const std::vector<std::string> names = m->animations();
+    VALUE ary = rb_ary_new();
+    for (size_t i = 0; i < names.size(); ++i)
+        rb_ary_push(ary, rb_utf8_str_new_cstr(names[i].c_str()));
+    return ary;
+}
+RB_METHOD_GUARD_END
+
+RB_METHOD_GUARD(model3dAnimationLength) {
+    const char *name;
+    rb_get_args(argc, argv, "z", &name RB_ARG_END);
+
+    Model3D *m = getPrivateData<Model3D>(self);
+    return rb_float_new(m->animationLength(name));
+}
+RB_METHOD_GUARD_END
+
+RB_METHOD_GUARD(model3dAnimate) {
+    VALUE nameObj;
+    double seconds = 0;
+    rb_get_args(argc, argv, "o|f", &nameObj, &seconds RB_ARG_END);
+
+    const char *name = NIL_P(nameObj) ? 0 : StringValueCStr(nameObj);
+    Model3D *m = getPrivateData<Model3D>(self);
+    GFX_GUARD_EXC(m->animate(name, seconds););
+
+    return self;
+}
+RB_METHOD_GUARD_END
+
+RB_METHOD_GUARD(model3dStretch) {
+    double x, y, z;
+    rb_get_args(argc, argv, "fff", &x, &y, &z RB_ARG_END);
+
+    Model3D *m = getPrivateData<Model3D>(self);
+    GFX_GUARD_EXC(m->setStretch((float)x, (float)y, (float)z););
+
+    return self;
+}
+RB_METHOD_GUARD_END
+
+RB_METHOD_GUARD(model3dStillBounds) {
+    RB_UNUSED_PARAM;
+    Model3D *m = getPrivateData<Model3D>(self);
+
+    float min[3], max[3];
+    m->getStillBounds(min, max);
+    VALUE ary = rb_ary_new();
+    for (int i = 0; i < 6; ++i)
+        rb_ary_push(ary, rb_float_new(i < 3 ? min[i] : max[i - 3]));
+    return ary;
+}
+RB_METHOD_GUARD_END
+
 /* Read-only bounds getter macro */
 #define DEF_M3D_READER_F(PropName) \
 RB_METHOD_GUARD(model3dGet##PropName) { \
@@ -182,6 +240,12 @@ void model3dBindingInit() {
     _rb_define_method(klass, "shader", model3dGetShader);
     _rb_define_method(klass, "shader=", model3dSetShader);
 
+    _rb_define_method(klass, "animations", model3dAnimations);
+    _rb_define_method(klass, "animation_length", model3dAnimationLength);
+    _rb_define_method(klass, "animate", model3dAnimate);
+    _rb_define_method(klass, "stretch", model3dStretch);
+
+    _rb_define_method(klass, "still_bounds", model3dStillBounds);
     _rb_define_method(klass, "bbox_radius", model3dGetBBoxRadius);
     _rb_define_method(klass, "bbox_width", model3dGetBBoxWidth);
     _rb_define_method(klass, "bbox_height", model3dGetBBoxHeight);

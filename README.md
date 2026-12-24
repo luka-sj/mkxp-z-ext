@@ -63,7 +63,7 @@ Give a viewport a world camera, then draw the map, characters and models as one 
 - `Viewport#camera_set(matrix)` sets the camera from a 4x4 matrix.
 - `Sprite#world_mesh_set` draws a large batch of textured 3D quads from a single sprite, such as a whole tile map.
 - `Sprite#world_anchor_set(x, y, z)` stands a sprite upright at a point in the world, for characters and billboards.
-- `Sprite#world_model_set` places a `Model3D` in the same scene.
+- `Sprite#world_model_set` places a `Model3D` in the same scene. Given several matrices it draws that many copies of the model together.
 - `depth_mode` and `depth_bias` control depth testing per sprite.
 
 ### 📐 2.5D perspective
@@ -82,8 +82,13 @@ Give a viewport a world camera, then draw the map, characters and models as one 
 
 ### ⚡ Performance
 
-- Runs of similar sprites skip repeated GPU state changes. Draw order stays the same.
-- Shader programs are compiled once and shared.
+- Runs of similar sprites are drawn in one call: plain, corner-placed and perspective sprites that share a bitmap and effects. Draw order stays the same.
+- Shader programs are compiled once and shared, and uniform locations are looked up once.
+- World sprites and models outside the viewport are skipped before anything is drawn.
+- `"renderThread": true` in `mkxp.json` runs all drawing on a second core.
+- Linked shader programs are kept on disk between runs (`"shaderCache"`, on by default), and 3D models share one program per shader.
+- `"rubyEnvironment"` in `mkxp.json` sets environment variables before Ruby starts, such as its garbage collector settings.
+- A sprite's custom shaders can draw at a fraction of the screen (`Sprite#shader_scale`) and read the scene's depth (`sceneDepth`), and `Bitmap#draw_shader` runs a custom shader into a bitmap.
 
 ### 🐛 Fixes
 

@@ -127,9 +127,13 @@ public:
 	/* Added to an anchored sprite's depth, in the camera's z units. */
 	DECL_ATTR( DepthBias, float )
 
+	/* Draws the sprite's custom shaders at this fraction of the screen size, one over a whole number. */
+	DECL_ATTR( ShaderScale, float )
+
 	/* Draws a 3D model through the viewport camera in place of the bitmap;
-	 * both matrices are column-major. */
-	void setWorldModel(class Model3D *model, const float modelMat[16], const float normalMat[16]);
+	 * both matrices are column-major. `count` copies draw together, each
+	 * with its own pair of matrices. */
+	void setWorldModel(class Model3D *model, const float *modelMats, const float *normalMats, int count = 1);
 	void clearWorldModel();
 
 	void initDynAttribs();

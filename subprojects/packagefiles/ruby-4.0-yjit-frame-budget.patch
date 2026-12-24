@@ -1,0 +1,93 @@
+Subject: [PATCH] YJIT: per-frame compile budget
+
+rb_yjit_frame_start(budget_ns) starts a frame; once compiling in it has
+taken budget_ns, method entries, entry stubs and branch stubs run in the
+interpreter and compile on a later call. A budget of 0 lifts the limit.
+---
+diff --git a/vm.c b/vm.c
+index 7521bd4..62f760a 100644
+--- a/vm.c
++++ b/vm.c
+@@ -494,6 +494,13 @@ rb_yjit_threshold_hit(const rb_iseq_t *iseq, uint64_t entry_calls)
+             return false;
+         }
+ 
++        // Try again on the next call when this frame's compile budget is used up.
++        if (rb_yjit_compile_deferred()) {
++            iseq->body->jit_entry_calls--;
++            iseq->body->yjit_calls_at_interv = yjit_total_entry_hits;
++            return false;
++        }
++
+         return true;
+     }
+ 
+diff --git a/yjit.h b/yjit.h
+index 45a9f74..28baba2 100644
+--- a/yjit.h
++++ b/yjit.h
+@@ -29,6 +29,8 @@ extern uint64_t rb_yjit_cold_threshold;
+ extern uint64_t rb_yjit_live_iseq_count;
+ extern uint64_t rb_yjit_iseq_alloc_count;
+ extern bool rb_yjit_enabled_p;
++bool rb_yjit_compile_deferred(void);
++void rb_yjit_frame_start(uint64_t budget_ns);
+ void rb_yjit_incr_counter(const char *counter_name);
+ void rb_yjit_invalidate_all_method_lookup_assumptions(void);
+ void rb_yjit_cme_invalidate(rb_callable_method_entry_t *cme);
+diff --git a/yjit/src/core.rs b/yjit/src/core.rs
+index 72a32a2..b2587ae 100644
+--- a/yjit/src/core.rs
++++ b/yjit/src/core.rs
+@@ -3342,6 +3342,10 @@ c_callable! {
+                 let cb = CodegenGlobals::get_inline_cb();
+                 let ocb = CodegenGlobals::get_outlined_cb();
+ 
++                if crate::yjit::rb_yjit_compile_deferred() {
++                    return CodegenGlobals::get_stub_exit_code().raw_ptr(cb);
++                }
++
+                 let addr = entry_stub_hit_body(entry_ptr, ec, cb, ocb)
+                     .unwrap_or_else(|| {
+                         // Trigger code GC (e.g. no space).
+@@ -3632,6 +3636,10 @@ fn branch_stub_hit_body(branch_ptr: *const c_void, target_idx: u32, ec: EcPtr) -
+     let mut branch_modified = false;
+     // If this block hasn't yet been compiled
+     if block.is_none() {
++        if crate::yjit::rb_yjit_compile_deferred() {
++            return CodegenGlobals::get_stub_exit_code().raw_ptr(cb);
++        }
++
+         let branch_old_shape = branch.gen_fn.get_shape();
+ 
+         // If the new block can be generated right after the branch (at cb->write_pos)
+diff --git a/yjit/src/yjit.rs b/yjit/src/yjit.rs
+index 380544b..dde476d 100644
+--- a/yjit/src/yjit.rs
++++ b/yjit/src/yjit.rs
+@@ -37,6 +37,25 @@ pub fn yjit_enabled_p() -> bool {
+     unsafe { rb_yjit_enabled_p }
+ }
+ 
++static mut FRAME_BUDGET_NS: u64 = 0;
++static mut FRAME_START_COMPILE_NS: u64 = 0;
++
++/// Starts a frame in which compiling stops once it has taken `budget_ns`; 0 lifts the limit.
++#[no_mangle]
++pub extern "C" fn rb_yjit_frame_start(budget_ns: u64) {
++    unsafe {
++        FRAME_BUDGET_NS = budget_ns;
++        FRAME_START_COMPILE_NS = crate::stats::COUNTERS.compile_time_ns;
++    }
++}
++
++#[no_mangle]
++pub extern "C" fn rb_yjit_compile_deferred() -> bool {
++    unsafe {
++        FRAME_BUDGET_NS != 0 && crate::stats::COUNTERS.compile_time_ns.wrapping_sub(FRAME_START_COMPILE_NS) >= FRAME_BUDGET_NS
++    }
++}
++
+ /// Register specialized codegen for builtin C method entries.
+ /// Must be called at boot before ruby_init_prelude() since the prelude
+ /// could redefine core methods (e.g. Kernel.prepend via bundler).

@@ -176,6 +176,9 @@ public:
 
 	void hueChange(int hue);
 
+	/* Runs a custom shader over a rectangle of the bitmap, replacing its pixels. */
+	void drawShader(class CustomShader *shader, const IntRect &rect);
+
 	enum TextAlign
 	{
 		Left = 0,

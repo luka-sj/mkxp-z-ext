@@ -214,6 +214,29 @@
     // "syncToRefreshrate": false,
 
 
+    // Run all drawing on a thread of its own. The game's
+    // thread then only queues its drawing and carries on
+    // with the next frame, which helps where the game is
+    // held back by a single slow core.
+    // (default: disabled)
+    //
+    // "renderThread": false,
+
+
+    // Keep linked shader programs in the user data folder,
+    // so later runs load them instead of compiling.
+    // (default: enabled)
+    //
+    // "shaderCache": true,
+
+
+    // Environment variables set before Ruby starts, unless already
+    // set, such as Ruby's garbage collector settings.
+    // (default: none)
+    //
+    // "rubyEnvironment": {"RUBY_GC_HEAP_OLDOBJECT_LIMIT_FACTOR": "4.0"},
+
+
     // A list of fonts to render without alpha blending.
     // (default: none)
     //
@@ -372,6 +395,20 @@
     //
     // "pathCache": true,
 
+    // Keep the path cache in this file and load it from there on later
+    // starts, so a slow card is not scanned at every launch. Delete the
+    // file whenever files are added or removed; System.reload_cache
+    // scans again and rewrites it
+    // (default: none)
+    //
+    // "pathCacheFile": "pathcache.txt",
+
+    // While the controller's guide button is held, the game sees no input
+    // at all, so system shortcuts on that button reach no game action
+    // (default: false)
+    //
+    // "guideBlocksInput": false,
+
     // Add 'rtp1', 'rtp2.zip' and 'game.rgssad' to the asset search path
     // (multiple allowed). You can use folders, RGSS archives, and any archive
     // formats supported by PhysicsFS; see the compatibility list at:
@@ -501,6 +538,15 @@
     // (default: false)
     //
     // "YJITEnable": false,
+
+    // Milliseconds YJIT may spend compiling in each frame,
+    // counted from the end of Graphics.update. Code it has no
+    // time left for runs in the interpreter and is compiled in
+    // a later frame. Needs the engine's patched Ruby on Linux.
+    // 0 lets it compile whenever code gets hot.
+    // (default: 0)
+    //
+    // "YJITFrameBudget": 0,
 
     // SoundFont to use for midi playback (via fluidsynth)
     // (default: none)

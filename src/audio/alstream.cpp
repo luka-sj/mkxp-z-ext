@@ -54,6 +54,8 @@ ALStream::ALStream(LoopMode loopMode,
 		alBuf[i] = AL::Buffer::gen();
 
 	pauseMut = SDL_CreateMutex();
+	wakeMut = SDL_CreateMutex();
+	wakeCond = SDL_CreateCond();
 
 	threadName = std::string("al_stream (") + threadId + ")";
 }
@@ -69,6 +71,8 @@ ALStream::~ALStream()
 		AL::Buffer::del(alBuf[i]);
 
 	SDL_DestroyMutex(pauseMut);
+	SDL_DestroyCond(wakeCond);
+	SDL_DestroyMutex(wakeMut);
 }
 
 void ALStream::close()
@@ -274,6 +278,7 @@ void ALStream::openSource(const std::string &filename)
 void ALStream::stopStream()
 {
 	threadTermReq.set();
+	wake();
 
 	if (thread)
 	{
@@ -472,6 +477,24 @@ void ALStream::streamData()
 		if (threadTermReq)
 			break;
 
-		SDL_Delay(AUDIO_SLEEP);
+		idle();
 	}
+}
+
+void ALStream::wake()
+{
+	SDL_LockMutex(wakeMut);
+	SDL_CondSignal(wakeCond);
+	SDL_UnlockMutex(wakeMut);
+}
+
+// Sleeps like SDL_Delay(AUDIO_SLEEP) but returns as soon as a stop is requested.
+void ALStream::idle()
+{
+	SDL_LockMutex(wakeMut);
+
+	if (!threadTermReq)
+		SDL_CondWaitTimeout(wakeCond, wakeMut, AUDIO_SLEEP);
+
+	SDL_UnlockMutex(wakeMut);
 }

@@ -101,6 +101,8 @@ public:
     
     void requestSettingsMenu();
 
+    void dropInput(int timeoutMs);
+
 	void requestTerminate();
 
 	bool getFullscreen() const;
@@ -132,6 +134,7 @@ private:
     SDL_GameController *ctrl;
     
 	AtomicFlag msgBoxDone;
+	AtomicFlag inputDropped;
     
     SDL_mutex *textInputLock;
 

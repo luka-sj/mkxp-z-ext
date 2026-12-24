@@ -49,6 +49,10 @@ public:
      * and must inject the same header for GLES float-precision. */
     static std::string commonHeaderSource(bool fragmentShader);
 
+    /* Looks a uniform up once per program and name, since the driver's own lookup is slow. */
+    static GLint uniformLocation(GLuint program, const std::string &name);
+    static void forgetUniforms(GLuint program);
+
 protected:
 	Shader();
 	~Shader();

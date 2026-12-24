@@ -22,6 +22,9 @@
 
 #include "util/disposable.h"
 
+#include <string>
+#include <vector>
+
 class Bitmap;
 class CustomShader;
 struct Model3DPrivate;
@@ -94,6 +97,19 @@ public:
 	float getBBoxWidth() const;
 	float getBBoxHeight() const;
 	float getBBoxDepth() const;
+	void getBounds(float min[3], float max[3]) const;
+
+	/* Bounds of the parts no clip moves, or of the whole rest pose when every part moves. */
+	void getStillBounds(float min[3], float max[3]) const;
+
+	/* Named clips of a glTF model, empty for an OBJ. A null name poses the mesh at rest,
+	 * and seconds past the end of a clip loop. */
+	std::vector<std::string> animations() const;
+	float animationLength(const char *name) const;
+	void animate(const char *name, double seconds);
+
+	/* Scales the posed mesh along its own axes. */
+	void setStretch(float x, float y, float z);
 
 	/* Custom shader */
 	CustomShader *getShader() const;
@@ -106,7 +122,12 @@ public:
 	/* Draws the mesh into the bound framebuffer with a ready clip matrix,
 	 * testing and writing depth. */
 	void drawWorld(const float mvp[16], const float normalMat[16],
-	               const Vec4 &tone, const Vec4 &color, float opacity);
+	               const Vec4 &tone, const Vec4 &color, float opacity,
+	               unsigned int copiesVbo = 0, int copies = 1);
+
+	/* Fills `out` with the mesh transformed once per matrix pair, copies of one material adjacent. */
+	void instanceVertices(const float *modelMats, const float *normalMats,
+	                      int count, std::vector<float> &out);
 
 private:
 	void renderInto(TEXFBO &target, int width, int height);

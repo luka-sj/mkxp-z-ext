@@ -27,6 +27,7 @@
 #include "font.h"
 #include "sharedstate.h"
 #include "graphics.h"
+#include "display/customshader.h"
 
 #if RAPI_FULL > 187
 DEF_TYPE(Bitmap);
@@ -268,6 +269,26 @@ RB_METHOD_GUARD(bitmapHueChange) {
     
     GFX_GUARD_EXC(b->hueChange(hue););
     
+    return self;
+}
+RB_METHOD_GUARD_END
+
+RB_METHOD_GUARD(bitmapDrawShader) {
+    Bitmap *b = getPrivateData<Bitmap>(self);
+
+    VALUE shaderObj;
+    int x, y, width, height;
+
+    rb_get_args(argc, argv, "oiiii", &shaderObj, &x, &y, &width, &height RB_ARG_END);
+
+#if RAPI_FULL > 187
+    CustomShader *shader = getPrivateDataCheck<CustomShader>(shaderObj, CustomShaderType);
+#else
+    CustomShader *shader = getPrivateDataCheck<CustomShader>(shaderObj, "Shader");
+#endif
+
+    GFX_GUARD_EXC(b->drawShader(shader, IntRect(x, y, width, height)););
+
     return self;
 }
 RB_METHOD_GUARD_END
@@ -940,6 +961,7 @@ void bitmapBindingInit() {
     _rb_define_method(klass, "get_pixel", bitmapGetPixel);
     _rb_define_method(klass, "set_pixel", bitmapSetPixel);
     _rb_define_method(klass, "hue_change", bitmapHueChange);
+    _rb_define_method(klass, "draw_shader", bitmapDrawShader);
     _rb_define_method(klass, "draw_text", bitmapDrawText);
     _rb_define_method(klass, "text_size", bitmapTextSize);
     

@@ -45,6 +45,7 @@
 #include "eventthread.h"
 #include "graphics.h"
 #include "system.h"
+#include "customshader.h"
 #include "util/util.h"
 
 #include "debugwriter.h"
@@ -2940,6 +2941,59 @@ void Bitmap::hueChange(int hue)
     p->onModified();
 }
 
+void Bitmap::drawShader(CustomShader *shader, const IntRect &rect)
+{
+    guardDisposed();
+
+    GUARD_MEGA;
+    GUARD_ANIMATED;
+
+    if (!shader || shader->isDisposed() || hasHires())
+        return;
+
+    CustomSpriteShaderImpl *impl = shader->getSpriteShader();
+    if (!impl)
+        return;
+
+    static const float identity[16] = { 1, 0, 0, 0,  0, 1, 0, 0,  0, 0, 1, 0,  0, 0, 0, 1 };
+
+    FloatRect area(rect);
+    Quad &quad = shState->gpQuad();
+    quad.setTexPosRect(area, area);
+    quad.setColor(Vec4(1, 1, 1, 1));
+
+    impl->bind();
+    p->bindFBO();
+    p->pushSetViewport(*impl);
+    glState.scissorTest.pushSet(false);
+
+    impl->setSpriteMat(identity);
+    impl->setTexSize(Vec2i(width(), height()));
+    impl->setTranslation(Vec2i());
+    impl->setTime(shState->graphics().shaderTime());
+    impl->setOpacity(1.0f);
+    impl->setTone(Vec4());
+    impl->setColor(Vec4());
+    impl->setInvert(false);
+    impl->setBushDepth(false, false, 0.0f, 0.0f);
+    impl->setBushOpacity(1.0f);
+    impl->setStdOpacity(1.0f);
+    impl->setStdTone(Vec4());
+    impl->setStdColor(Vec4());
+    impl->setSceneDepth(0, TEX::ID(0), Vec4());
+    impl->applyUniforms(shader->getUniforms());
+    impl->applyBitmaps(shader->getBitmaps(), 1);
+
+    TEX::unbind();
+    p->blitQuad(quad);
+
+    glState.scissorTest.pop();
+    p->popViewport();
+
+    p->addTaintedArea(rect);
+    p->onModified();
+}
+
 void Bitmap::drawText(int x, int y,
                       int width, int height,
                       const char *str, int align)
@@ -4241,10 +4295,11 @@ void Bitmap::releaseResources()
         delete p->selfHires;
     }
 
-    if (p->megaSurface)
-        SDL_FreeSurface(p->megaSurface);
     if (p->surface)
         SDL_FreeSurface(p->surface);
+
+    if (p->megaSurface)
+        SDL_FreeSurface(p->megaSurface);
     else if (p->animation.enabled) {
         p->animation.enabled = false;
         p->animation.playing = false;

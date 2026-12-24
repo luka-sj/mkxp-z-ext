@@ -47,6 +47,8 @@ AudioStream::AudioStream(ALStream::LoopMode loopMode,
 	fadeIn.threadName = std::string("audio_fadein (") + threadId + ")";
 
 	streamMut = SDL_CreateMutex();
+	fadeWakeMut = SDL_CreateMutex();
+	fadeWakeCond = SDL_CreateCond();
 }
 
 AudioStream::~AudioStream()
@@ -54,12 +56,14 @@ AudioStream::~AudioStream()
 	if (fade.thread)
 	{
 		fade.reqTerm.set();
+		wakeFades();
 		SDL_WaitThread(fade.thread, 0);
 	}
 
 	if (fadeIn.thread)
 	{
 		fadeIn.rqTerm.set();
+		wakeFades();
 		SDL_WaitThread(fadeIn.thread, 0);
 	}
 
@@ -71,6 +75,8 @@ AudioStream::~AudioStream()
 	unlockStream();
 
 	SDL_DestroyMutex(streamMut);
+	SDL_DestroyCond(fadeWakeCond);
+	SDL_DestroyMutex(fadeWakeMut);
 }
 
 void AudioStream::play(const std::string &filename,
@@ -201,6 +207,7 @@ void AudioStream::fadeOut(int duration)
 	if (fade.thread)
 	{
 		fade.reqFini.set();
+		wakeFades();
 		SDL_WaitThread(fade.thread, 0);
 		fade.thread = 0;
 	}
@@ -268,6 +275,7 @@ void AudioStream::finiFadeOutInt()
 	if (fade.thread)
 	{
 		fade.reqFini.set();
+		wakeFades();
 		SDL_WaitThread(fade.thread, 0);
 		fade.thread = 0;
 	}
@@ -275,6 +283,7 @@ void AudioStream::finiFadeOutInt()
 	if (fadeIn.thread)
 	{
 		fadeIn.rqFini.set();
+		wakeFades();
 		SDL_WaitThread(fadeIn.thread, 0);
 		fadeIn.thread = 0;
 	}
@@ -325,7 +334,7 @@ void AudioStream::fadeOutThread()
 
 		unlockStream();
 
-		SDL_Delay(AUDIO_SLEEP);
+		fadeIdle(fade.reqFini, fade.reqTerm);
 	}
 
 	fade.active.clear();
@@ -360,6 +369,23 @@ void AudioStream::fadeInThread()
 
 		unlockStream();
 
-		SDL_Delay(AUDIO_SLEEP);
+		fadeIdle(fadeIn.rqFini, fadeIn.rqTerm);
 	}
+}
+
+void AudioStream::wakeFades()
+{
+	SDL_LockMutex(fadeWakeMut);
+	SDL_CondBroadcast(fadeWakeCond);
+	SDL_UnlockMutex(fadeWakeMut);
+}
+
+void AudioStream::fadeIdle(const AtomicFlag &fini, const AtomicFlag &term)
+{
+	SDL_LockMutex(fadeWakeMut);
+
+	if (!fini && !term)
+		SDL_CondWaitTimeout(fadeWakeCond, fadeWakeMut, AUDIO_SLEEP);
+
+	SDL_UnlockMutex(fadeWakeMut);
 }

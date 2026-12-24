@@ -278,6 +278,8 @@ struct FileSystemPrivate {
   /* This is for compatibility with games that take Windows'
    * case insensitivity for granted */
   bool havePathCache;
+
+  std::string pathCacheFile;
 };
 
 static void throwPhysfsError(const char *desc) {
@@ -441,7 +443,76 @@ static PHYSFS_EnumerateCallbackResult cacheEnumCB(void *d, const char *origdir,
   return PHYSFS_ENUM_OK;
 }
 
-void FileSystem::createPathCache() {
+static const char pathCacheHeader[] = "mkxp-path-cache 1";
+
+static bool loadPathCacheFile(FileSystemPrivate *p) {
+  FILE *f = fopen(p->pathCacheFile.c_str(), "rb");
+  if (!f)
+    return false;
+
+  char line[1024];
+  bool ok = fgets(line, sizeof(line), f) && !strncmp(line, pathCacheHeader, sizeof(pathCacheHeader) - 1);
+  while (ok && fgets(line, sizeof(line), f)) {
+    size_t len = strlen(line);
+    if (len && line[len - 1] == '\n')
+      line[--len] = '\0';
+    if (len < 2 || line[1] != '\t' || (line[0] != 'D' && line[0] != 'F')) {
+      ok = false;
+      break;
+    }
+
+    std::string mixedCase(line + 2);
+    std::string lowerCase = mixedCase;
+    strTolower(lowerCase);
+    if (line[0] == 'D') {
+      p->fileLists[lowerCase];
+      continue;
+    }
+
+    size_t slash = lowerCase.rfind('/');
+    std::string dir = slash == std::string::npos ? "" : lowerCase.substr(0, slash);
+    p->fileLists[dir].push_back(slash == std::string::npos ? lowerCase : lowerCase.substr(slash + 1));
+    p->pathCache.insert(lowerCase, mixedCase);
+  }
+  fclose(f);
+
+  if (!ok) {
+    p->fileLists.clear();
+    p->pathCache.clear();
+  }
+  return ok;
+}
+
+static void savePathCacheFile(FileSystemPrivate *p) {
+  std::string temp = p->pathCacheFile + ".tmp";
+  FILE *f = fopen(temp.c_str(), "wb");
+  if (!f)
+    return;
+
+  fprintf(f, "%s\n", pathCacheHeader);
+  for (auto dir = p->fileLists.cbegin(); dir != p->fileLists.cend(); ++dir) {
+    fprintf(f, "D\t%s\n", dir->first.c_str());
+    for (const std::string &name : dir->second) {
+      std::string lowerCase = dir->first.empty() ? name : dir->first + "/" + name;
+      if (p->pathCache.contains(lowerCase))
+        fprintf(f, "F\t%s\n", p->pathCache[lowerCase].c_str());
+    }
+  }
+
+  if (fclose(f) == 0)
+    rename(temp.c_str(), p->pathCacheFile.c_str());
+}
+
+void FileSystem::createPathCache(const char *cacheFile) {
+  if (cacheFile && *cacheFile)
+    p->pathCacheFile = cacheFile;
+
+  if (!p->pathCacheFile.empty() && loadPathCacheFile(p)) {
+    p->havePathCache = true;
+    Debug() << "Path cache loaded from" << p->pathCacheFile;
+    return;
+  }
+
   Debug() << "Loading path cache...";
 
   CacheEnumData data(p);
@@ -449,6 +520,9 @@ void FileSystem::createPathCache() {
   PHYSFS_enumerate("", cacheEnumCB, &data);
 
   p->havePathCache = true;
+
+  if (!p->pathCacheFile.empty())
+    savePathCacheFile(p);
 
   Debug() << "Path cache completed.";
 }
@@ -458,6 +532,10 @@ void FileSystem::reloadPathCache() {
     
     p->fileLists.clear();
     p->pathCache.clear();
+
+    std::string cacheFile = p->pathCacheFile;
+    if (!cacheFile.empty())
+      remove(cacheFile.c_str());
     createPathCache();
 }
 

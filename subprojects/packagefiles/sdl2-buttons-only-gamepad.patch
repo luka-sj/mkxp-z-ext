@@ -1,0 +1,18 @@
+# Counts devices with gamepad face buttons but no analog stick as joysticks, as on Anbernic handhelds.
+
+diff --git a/src/core/linux/SDL_evdev_capabilities.c b/src/core/linux/SDL_evdev_capabilities.c
+index b8f112b..20df1ff 100644
+--- a/src/core/linux/SDL_evdev_capabilities.c
++++ b/src/core/linux/SDL_evdev_capabilities.c
+@@ -104,6 +104,11 @@ SDL_EVDEV_GuessDeviceClass(const unsigned long bitmask_ev[NBITS(EV_MAX)],
+         }
+     }
+ 
++    /* Handheld gamepads with face buttons and a d-pad but no analog stick */
++    if (test_bit(EV_KEY, bitmask_ev) && test_bit(BTN_GAMEPAD, bitmask_key)) {
++        devclass |= SDL_UDEV_DEVICE_JOYSTICK;
++    }
++
+     if (test_bit(EV_REL, bitmask_ev) &&
+         test_bit(REL_X, bitmask_rel) && test_bit(REL_Y, bitmask_rel) &&
+         test_bit(BTN_MOUSE, bitmask_key)) {

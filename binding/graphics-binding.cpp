@@ -26,6 +26,12 @@
 #include "binding-types.h"
 #include "exception.h"
 
+#include <cstdint>
+
+#ifdef __linux__
+extern "C" __attribute__((weak)) void rb_yjit_frame_start(uint64_t budget_ns);
+#endif
+
 RB_METHOD(graphicsDelta) {
     RB_UNUSED_PARAM;
     GFX_LOCK;
@@ -44,6 +50,10 @@ RB_METHOD_GUARD(graphicsUpdate)
     }, 0, 0, 0);
 #else
     shState->graphics().update();
+#endif
+#ifdef __linux__
+    if (rb_yjit_frame_start && shState->config().yjit.enabled)
+        rb_yjit_frame_start((uint64_t)(shState->config().yjit.frameBudget * 1000000.0));
 #endif
     return Qnil;
 }

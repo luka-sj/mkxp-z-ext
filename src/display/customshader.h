@@ -105,6 +105,9 @@ public:
 	void setStdTone(const Vec4 &value);
 	void setStdColor(const Vec4 &value);
 
+	bool usesSceneDepth() const { return u_sceneDepth >= 0; }
+	void setSceneDepth(unsigned unit, TEX::ID tex, const Vec4 &map);
+
 private:
 	void finishUniformLookups();
 
@@ -124,6 +127,9 @@ private:
 	GLint u_stdOpacity;
 	GLint u_stdTone;
 	GLint u_stdColor;
+
+	GLint u_sceneDepth;
+	GLint u_sceneDepthMap;
 };
 
 struct CustomShaderPrivate;

@@ -24,11 +24,14 @@
 #include "graphics.h"
 #include "sharedstate.h"
 #include "glstate.h"
+#include "programstore.h"
 #include "exception.h"
 
 #include <assert.h>
 #include <string.h>
 #include <iostream>
+#include <map>
+#include <string>
 
 #include "common.h.xxd"
 #include "sprite.frag.xxd"
@@ -104,11 +107,37 @@ Shader::Shader() : initialized(false), ownsProgram(true)
 	program = gl.CreateProgram();
 }
 
+static std::map<GLuint, std::map<std::string, GLint> > &uniformCache()
+{
+	static std::map<GLuint, std::map<std::string, GLint> > cache;
+	return cache;
+}
+
+GLint Shader::uniformLocation(GLuint program, const std::string &name)
+{
+	std::map<std::string, GLint> &known = uniformCache()[program];
+	std::map<std::string, GLint>::iterator found = known.find(name);
+	if (found != known.end())
+		return found->second;
+
+	GLint location = gl.GetUniformLocation(program, name.c_str());
+	known[name] = location;
+	return location;
+}
+
+void Shader::forgetUniforms(GLuint program)
+{
+	uniformCache().erase(program);
+}
+
 Shader::~Shader()
 {
 
 	if (ownsProgram)
+	{
+		forgetUniforms(program);
 		gl.DeleteProgram(program);
+	}
 	gl.DeleteShader(vertShader);
 	gl.DeleteShader(fragShader);
 }
@@ -136,6 +165,18 @@ std::string Shader::commonHeaderSource(bool fragmentShader)
 
 	src.append((const char*) mkxp_shader_common_h, mkxp_shader_common_h_len);
 
+	return src;
+}
+
+static std::string fullShaderSource(GLenum type, const unsigned char *body, int bodySize)
+{
+	std::string src;
+	if (gl.glsles)
+		src += "#define GLSLES\n";
+	if (type == GL_FRAGMENT_SHADER)
+		src += "#define FRAGMENT_SHADER\n";
+	src.append((const char*) mkxp_shader_common_h, mkxp_shader_common_h_len);
+	src.append((const char*) body, bodySize);
 	return src;
 }
 
@@ -190,6 +231,14 @@ void Shader::init(const unsigned char *vert, int vertSize,
 
 	GLint success;
 
+	const std::string vertSrc = fullShaderSource(GL_VERTEX_SHADER, vert, vertSize);
+	const std::string fragSrc = fullShaderSource(GL_FRAGMENT_SHADER, frag, fragSize);
+	if (ProgramStore::load(program, vertSrc, fragSrc))
+	{
+		initialized = true;
+		return;
+	}
+
 	/* Compile vertex shader */
 	setupShaderSource(vertShader, GL_VERTEX_SHADER, vert, vertSize);
 	gl.CompileShader(vertShader);
@@ -238,6 +287,7 @@ void Shader::init(const unsigned char *vert, int vertSize,
 	                    programName, vertName, fragName);
 	}
 
+	ProgramStore::save(program, vertSrc, fragSrc);
 	initialized = true;
 }
 
